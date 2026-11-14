@@ -6,7 +6,7 @@ import { useI18n, type Lang } from '../lib/i18n'
 import { Button, Spinner, formatBytes } from '../components/ui'
 import PasswordInput from '../components/PasswordInput'
 import { useTheme } from '../lib/theme'
-import { IconSun, IconMoon } from '../components/icons'
+import PageHeader, { EmojiTile, type Tint } from '../components/PageHeader'
 import { FlagFR, FlagAT } from '../components/Flags'
 
 interface Bucket {
@@ -26,11 +26,22 @@ interface Stats {
   }[]
 }
 
-function StatRow({ label, b }: { label: string; b: Bucket }) {
+function StatRow({
+  label,
+  b,
+  emoji,
+  tint,
+}: {
+  label: string
+  b: Bucket
+  emoji: string
+  tint: Tint
+}) {
   return (
-    <div className="flex items-center justify-between py-2">
-      <span className="text-sm">{label}</span>
-      <span className="text-sm text-[var(--color-muted)]">
+    <div className="list-row">
+      <EmojiTile emoji={emoji} tint={tint} />
+      <span className="flex-1">{label}</span>
+      <span className="text-sm font-semibold text-[var(--color-muted)]">
         {formatBytes(b.bytes)} · {b.count}
       </span>
     </div>
@@ -59,116 +70,134 @@ export default function Settings() {
     })()
   }, [])
 
+  const total = stats ? Math.max(1, stats.mine.bytes + stats.shared.bytes + stats.trash.bytes) : 1
+  const pct = (n: number) => `${Math.max(2, (n / total) * 100)}%`
+
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-1 text-xl font-semibold">{t('settings.title')}</h1>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader emoji="⚙️" tint="gray" title={t('settings.title')} />
+
+      {/* Carte de profil */}
       {profile && (
-        <p className="mb-5 text-sm text-[var(--color-muted)]">
-          {profile.display_name}
-          {profile.role === 'owner' ? ' · owner' : ''}
-        </p>
+        <div className="list-group mb-2 flex items-center gap-4 p-4">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-2xl font-extrabold text-white shadow-lg" style={{ background: 'var(--grad-primary)' }}>
+            {profile.display_name.slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-lg font-extrabold tracking-tight">{profile.display_name}</p>
+            <p className="text-sm font-medium text-[var(--color-muted)]">
+              {profile.role === 'owner' ? '👑 owner' : '💙 BubuCloud'}
+            </p>
+          </div>
+        </div>
       )}
 
       {/* Stockage */}
-      <section className="glass mb-5 rounded-2xl p-4">
-        <h2 className="mb-1 text-sm font-semibold">{t('settings.storage')}</h2>
+      <p className="section-label">{t('settings.storage')}</p>
+      <div className="list-group">
         {statsFailed ? (
-          <p className="py-4 text-center text-sm text-[var(--color-muted)]">
-            {t('common.loadFailed')}
-          </p>
+          <p className="py-5 text-center text-sm text-[var(--color-muted)]">{t('common.loadFailed')}</p>
         ) : !stats ? (
           <div className="py-6 text-center text-[var(--color-muted)]">
             <Spinner />
           </div>
         ) : (
-          <div className="divide-y divide-[var(--color-border)]">
-            <StatRow label={t('settings.mine')} b={stats.mine} />
-            <StatRow label={t('settings.shared')} b={stats.shared} />
-            <StatRow label={t('settings.trash')} b={stats.trash} />
-            <StatRow label={t('settings.total')} b={stats.physical_total} />
-
-            {/* Détail par utilisateur (owner uniquement) */}
-            {stats.per_user && (
-              <div className="pt-2">
-                <p className="py-1 text-xs uppercase tracking-wide text-[var(--color-muted)]">
-                  Détail
-                </p>
-                {stats.per_user.map((u) => (
-                  <StatRow
-                    key={u.id}
-                    label={u.display_name}
-                    b={{ bytes: u.personal_bytes, count: u.personal_count }}
-                  />
-                ))}
+          <>
+            <div className="px-4 pb-2 pt-4">
+              <p className="text-2xl font-extrabold tracking-tight">{formatBytes(stats.physical_total.bytes)}</p>
+              <p className="text-xs font-medium text-[var(--color-muted)]">
+                {stats.physical_total.count} {t('common.files')}
+              </p>
+              {/* Barre de répartition, comme l'écran Stockage d'iOS */}
+              <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-[var(--seg-bg)]">
+                <span style={{ width: pct(stats.mine.bytes), background: '#4b7bff' }} />
+                <span style={{ width: pct(stats.shared.bytes), background: '#ff7eb6' }} />
+                <span style={{ width: pct(stats.trash.bytes), background: '#b4b8c8' }} />
               </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Corbeille */}
-      <button
-        onClick={() => nav('/trash')}
-        className="glass mb-5 w-full rounded-xl p-4 text-left text-sm"
-      >
-        🗑 {t('settings.trashLink')}
-      </button>
-
-      {/* Langue */}
-      <section className="glass mb-5 rounded-2xl p-4">
-        <h2 className="mb-2 text-sm font-semibold">{t('settings.lang')}</h2>
-        <div className="inline-flex rounded-lg bg-[var(--color-surface-2)] p-1">
-          {([
-            { code: 'fr' as Lang, label: 'Français', Flag: FlagFR },
-            { code: 'de' as Lang, label: 'Deutsch', Flag: FlagAT },
-          ]).map(({ code, label, Flag }) => (
-            <button
-              key={code}
-              onClick={() => setLang(code)}
-              className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-sm ${
-                lang === code ? 'glass-accent' : 'text-[var(--color-muted)]'
-              }`}
-            >
-              <Flag
-                size={20}
-                className="rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.12)]"
+            </div>
+            <StatRow emoji="🖼️" tint="blue" label={t('settings.mine')} b={stats.mine} />
+            <StatRow emoji="🤝" tint="pink" label={t('settings.shared')} b={stats.shared} />
+            <StatRow emoji="🗑️" tint="gray" label={t('settings.trash')} b={stats.trash} />
+            {stats.per_user?.map((u) => (
+              <StatRow
+                key={u.id}
+                emoji="👤"
+                tint="violet"
+                label={u.display_name}
+                b={{ bytes: u.personal_bytes, count: u.personal_count }}
               />
-              {label}
-            </button>
-          ))}
-        </div>
-      </section>
+            ))}
+          </>
+        )}
+      </div>
 
-      {/* Apparence */}
-      <section className="glass mb-5 rounded-2xl p-4">
-        <h2 className="mb-2 text-sm font-semibold">{t('settings.theme')}</h2>
-        <div className="inline-flex rounded-lg bg-[var(--color-surface-2)] p-1">
-          {([
-            { key: 'light' as const, Icon: IconSun, label: t('theme.light') },
-            { key: 'dark' as const, Icon: IconMoon, label: t('theme.dark') },
-          ]).map(({ key, Icon, label }) => (
-            <button
-              key={key}
-              onClick={() => setTheme(key)}
-              className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-sm transition ${
-                theme === key
-                  ? 'glass-accent'
-                  : 'text-[var(--color-muted)]'
-              }`}
-            >
-              <Icon size={16} />
-              {label}
-            </button>
-          ))}
+      {/* Préférences */}
+      <p className="section-label">{t('settings.prefs')}</p>
+      <div className="list-group">
+        <div className="list-row flex-wrap">
+          <EmojiTile emoji="🌍" tint="blue" />
+          <span className="flex-1">{t('settings.lang')}</span>
+          <div className="seg">
+            {([
+              { code: 'fr' as Lang, label: 'Français', Flag: FlagFR },
+              { code: 'de' as Lang, label: 'Deutsch', Flag: FlagAT },
+            ]).map(({ code, label, Flag }) => (
+              <button
+                key={code}
+                onClick={() => setLang(code)}
+                className={`flex items-center gap-1.5 ${lang === code ? 'seg-on' : ''}`}
+              >
+                <Flag size={16} className="rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.12)]" />
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-      </section>
+        <div className="list-row flex-wrap">
+          <EmojiTile emoji={theme === 'dark' ? '🌙' : '☀️'} tint={theme === 'dark' ? 'violet' : 'yellow'} />
+          <span className="flex-1">{t('settings.theme')}</span>
+          <div className="seg">
+            {([
+              { key: 'light' as const, label: `☀️ ${t('theme.light')}` },
+              { key: 'dark' as const, label: `🌙 ${t('theme.dark')}` },
+            ]).map(({ key, label }) => (
+              <button key={key} onClick={() => setTheme(key)} className={theme === key ? 'seg-on' : ''}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
-      {/* Mot de passe */}
+      {/* Raccourcis */}
+      <p className="section-label">{t('nav.tools')}</p>
+      <div className="list-group">
+        {([
+          { to: '/trash', emoji: '🗑️', tint: 'gray', label: t('settings.trashLink') },
+          { to: '/exports', emoji: '📲', tint: 'blue', label: t('exports.title') },
+          { to: '/duplicates', emoji: '👯', tint: 'violet', label: t('dup.title') },
+          { to: '/logs', emoji: '🩺', tint: 'red', label: t('logs.title') },
+        ] as const).map((r) => (
+          <button key={r.to} onClick={() => nav(r.to)} className="list-row">
+            <EmojiTile emoji={r.emoji} tint={r.tint} />
+            <span className="flex-1">{r.label}</span>
+            <span className="list-chevron">›</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Sécurité */}
+      <p className="section-label">{t('pwd.title')}</p>
       <ChangePassword />
 
-      <Button variant="danger" onClick={signOut} className="w-full">
-        {t('settings.logout')}
-      </Button>
+      <div className="list-group mb-10 mt-6">
+        <button onClick={signOut} className="list-row justify-center font-semibold text-[var(--color-danger)]">
+          👋 {t('settings.logout')}
+        </button>
+      </div>
+      <p className="pb-6 text-center text-xs font-medium text-[var(--color-muted)]">
+        BubuCloud {__APP_VERSION__} · {__BUILD_TIME__}
+      </p>
     </div>
   )
 }
@@ -204,17 +233,15 @@ function ChangePassword() {
   }
 
   return (
-    <section className="glass mb-5 rounded-2xl p-4">
-      <h2 className="mb-2 text-sm font-semibold">{t('pwd.title')}</h2>
-
+    <section className="list-group">
       {done && (
-        <p className="mb-3 rounded-xl border border-[var(--color-success)]/40 bg-[var(--color-success)]/10 px-3 py-2 text-sm text-[var(--color-success)]">
+        <p className="m-3 mb-0 rounded-xl bg-[var(--color-success)]/10 px-3 py-2 text-sm font-semibold text-[var(--color-success)]">
           ✓ {t('pwd.changed')}
         </p>
       )}
 
       {open ? (
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="space-y-3 p-4">
           <PasswordInput
             value={pwd}
             onChange={setPwd}
@@ -246,9 +273,11 @@ function ChangePassword() {
           </div>
         </form>
       ) : (
-        <Button variant="ghost" onClick={() => setOpen(true)} className="w-full">
-          {t('pwd.change')}
-        </Button>
+        <button onClick={() => setOpen(true)} className="list-row">
+          <EmojiTile emoji="🔑" tint="yellow" />
+          <span className="flex-1">{t('pwd.change')}</span>
+          <span className="list-chevron">›</span>
+        </button>
       )}
     </section>
   )

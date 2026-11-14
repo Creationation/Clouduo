@@ -1,4 +1,7 @@
+import { useSyncExternalStore } from 'react'
+import { useAuth } from '../lib/auth'
 import { useNavigate } from 'react-router-dom'
+import { meter, onSpeed, speedVersion, fmtBytes, fmtEta, fmtSpeed } from '../lib/speed'
 import { useQueue } from '../lib/queue'
 import { useI18n } from '../lib/i18n'
 import { uploadErrorKey } from '../lib/uploadErrors'
@@ -20,10 +23,7 @@ function StatusPill({ item }: { item: QueueItem }) {
   const map: Record<string, { label: string; cls: string }> = {
     pending: { label: '…', cls: 'text-[var(--color-muted)]' },
     processing: { label: '⚙', cls: 'text-[var(--color-muted)]' },
-    uploading: {
-      label: `${Math.round(item.progress * 100)}%`,
-      cls: 'text-[var(--color-accent)]',
-    },
+    uploading: { label: '⬆️', cls: 'text-[var(--color-accent)]' },
     paused: { label: '⏸', cls: 'text-[var(--color-muted)]' },
     done: { label: '✓', cls: 'text-[var(--color-success)]' },
     dedup: { label: t('upload.dedup'), cls: 'text-[var(--color-success)]' },
@@ -46,6 +46,38 @@ function StatusPill({ item }: { item: QueueItem }) {
   return <span className={`text-xs font-medium ${s.cls}`}>{s.label}</span>
 }
 
+/** Ligne de détail : taille, étape, et pendant l'envoi pourcentage, octets,
+ *  débit et temps restant. */
+function ItemDetail({ item }: { item: QueueItem }) {
+  const { t } = useI18n()
+  const { other } = useAuth()
+  useSyncExternalStore(onSpeed, speedVersion)
+  const size = formatBytes(item.size)
+  if (item.status === 'uploading') {
+    const m = meter(item.id)
+    const loaded = m?.loaded ?? item.progress * item.size
+    const pct = Math.floor((loaded / Math.max(1, item.size)) * 100)
+    const eta = m && m.speed > 0 ? (item.size - loaded) / m.speed : NaN
+    return (
+      <>
+        <strong className="text-[var(--color-accent)]">{pct}%</strong> · {fmtBytes(loaded)} / {size}
+        {m && m.speed > 0 ? ` · ⚡ ${fmtSpeed(m.speed)} · ⏱️ ${fmtEta(eta)}` : ''}
+      </>
+    )
+  }
+  if (item.status === 'processing') return <>{size} · ⚙️ {t('transfer.preparing')}</>
+  if (item.status === 'pending')
+    return <>{size} · {navigator.onLine ? `⏳ ${t('transfer.queued')}` : `📶 ${t('transfer.waitNet')}`}</>
+  if (item.status === 'paused') return <>{size} · ⏸ {Math.floor(item.progress * 100)}%</>
+  if (item.atRecipient)
+    return (
+      <>
+        {size} · <span className="font-semibold text-[var(--color-warning)]">🔁 {t('dupes.alreadyThere')} {other?.display_name}</span>
+      </>
+    )
+  return <>{size}</>
+}
+
 export default function QueueList() {
   const { items, pause, resume, retry, remove, clearFinished } = useQueue()
   const { t } = useI18n()
@@ -54,31 +86,30 @@ export default function QueueList() {
   const anyFinished = items.some((i) => i.status === 'done' || i.status === 'dedup')
 
   return (
-    <div className="mt-4">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-[var(--color-muted)]">
-          {t('upload.queue')} ({items.length})
-        </h2>
+    <div className="mt-2">
+      <div className="flex items-center justify-between">
+        <p className="section-label">
+          📤 {t('upload.queue')} · {items.length}
+        </p>
         {anyFinished && (
           <button
             onClick={clearFinished}
-            className="text-xs text-[var(--color-muted)] underline"
+            className="pill mt-3 text-xs"
           >
             {t('upload.clear')}
           </button>
         )}
       </div>
-      <ul className="space-y-2">
+      <ul className="list-group">
         {items.map((item) => (
-          <li
-            key={item.id}
-            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
-          >
+          <li key={item.id} className="border-t border-[var(--color-border)] px-4 py-3 first:border-t-0">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm">{item.name}</p>
-                <p className="text-xs text-[var(--color-muted)]">
-                  {formatBytes(item.size)}
+                <p className="truncate text-sm font-semibold">
+                  {item.kind === 'video' ? '🎬' : item.kind === 'photo' ? '🖼️' : '📄'} {item.name}
+                </p>
+                <p className="text-xs font-medium text-[var(--color-muted)]">
+                  <ItemDetail item={item} />
                   {item.error ? ` · ${humanError(item.error, t)}` : ''}
                 </p>
               </div>
@@ -87,40 +118,43 @@ export default function QueueList() {
                 {item.status === 'uploading' && (
                   <button
                     onClick={() => pause(item.id)}
-                    className="rounded-lg bg-[var(--color-surface-2)] px-2 py-1 text-xs"
+                    className="pill px-2.5 py-1 text-xs"
                   >
-                    {t('upload.pause')}
+                    ⏸ {t('upload.pause')}
                   </button>
                 )}
                 {item.status === 'paused' && (
                   <button
                     onClick={() => resume(item.id)}
-                    className="rounded-lg bg-[var(--color-surface-2)] px-2 py-1 text-xs"
+                    className="pill px-2.5 py-1 text-xs"
                   >
-                    {t('upload.resume')}
+                    ▶️ {t('upload.resume')}
                   </button>
                 )}
                 {item.status === 'error' && (
                   <button
                     onClick={() => retry(item.id)}
-                    className="rounded-lg bg-[var(--color-surface-2)] px-2 py-1 text-xs"
+                    className="pill pill-on px-2.5 py-1 text-xs"
                   >
-                    {t('upload.retry')}
+                    🔄 {t('upload.retry')}
                   </button>
                 )}
                 <button
                   onClick={() => remove(item.id)}
-                  className="rounded-lg bg-[var(--color-surface-2)] px-2 py-1 text-xs text-[var(--color-muted)]"
+                  className="icon-btn h-7 w-7 text-xs text-[var(--color-muted)]"
                 >
                   ✕
                 </button>
               </div>
             </div>
             {(item.status === 'uploading' || item.status === 'paused') && (
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--color-surface-2)]">
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--seg-bg)]">
                 <div
-                  className="h-full bg-[var(--color-accent)] transition-all"
-                  style={{ width: `${Math.round(item.progress * 100)}%` }}
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.round(item.progress * 100)}%`,
+                    background: 'var(--grad-primary)',
+                  }}
                 />
               </div>
             )}

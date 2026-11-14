@@ -5,6 +5,7 @@ import { updateFileInfo } from '../lib/files'
 import { useI18n } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { Button, EmptyState, Spinner } from '../components/ui'
+import PageHeader from '../components/PageHeader'
 
 interface Fix {
   id: string
@@ -107,16 +108,16 @@ export default function FixDates() {
   }
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-1 text-xl font-semibold">{t('dates.title')}</h1>
-      <p className="mb-5 text-sm text-[var(--color-muted)]">{t('dates.intro')}</p>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader emoji="📅" tint="yellow" title={t('dates.title')} />
+      <p className="-mt-2 mb-5 text-sm font-medium text-[var(--color-muted)]">{t('dates.intro')}</p>
 
       {fixes === null ? (
         <Button onClick={scan} disabled={scanning} className="w-full py-2.5">
           {scanning ? t('dates.scanning') : t('dates.scan')}
         </Button>
       ) : fixes.length === 0 ? (
-        <EmptyState>{t('dates.none')}</EmptyState>
+        <EmptyState emoji="✅">{t('dates.none')}</EmptyState>
       ) : (
         <>
           <div className="glass mb-4 rounded-2xl p-4">

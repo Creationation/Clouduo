@@ -4,6 +4,7 @@ import { trashFile } from '../lib/files'
 import { useI18n } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { Button, EmptyState, Spinner, formatBytes } from '../components/ui'
+import PageHeader from '../components/PageHeader'
 
 interface Group {
   content_hash: string
@@ -101,16 +102,16 @@ export default function Duplicates() {
   const locale = lang === 'de' ? 'de-AT' : 'fr-FR'
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-1 text-xl font-semibold">{t('dup.title')}</h1>
-      <p className="mb-5 text-sm text-[var(--color-muted)]">{t('dup.intro')}</p>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader emoji="👯" tint="violet" title={t('dup.title')} />
+      <p className="-mt-2 mb-5 text-sm font-medium text-[var(--color-muted)]">{t('dup.intro')}</p>
 
       {loading ? (
         <div className="flex justify-center py-16 text-[var(--color-muted)]">
           <Spinner />
         </div>
       ) : groups.length === 0 ? (
-        <EmptyState>{t('dup.none')}</EmptyState>
+        <EmptyState emoji="✨">{t('dup.none')}</EmptyState>
       ) : (
         <>
           <div className="glass mb-4 rounded-2xl p-4 text-sm">

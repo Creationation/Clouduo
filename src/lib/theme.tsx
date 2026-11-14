@@ -34,7 +34,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     // Couleur de la barre système sur mobile, accordée au fond.
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#0d1424' : '#dbe4ff')
+      ?.setAttribute('content', theme === 'dark' ? '#0b0d1a' : '#eef0f8')
   }, [theme])
 
   const setTheme = (t: Theme) => setThemeState(t)

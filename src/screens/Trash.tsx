@@ -7,6 +7,7 @@ import { invokeFunction } from '../lib/supabase'
 import { useI18n } from '../lib/i18n'
 import { Button, EmptyState, Spinner, formatBytes } from '../components/ui'
 import { IconChevron, IconRestore, IconTrash } from '../components/icons'
+import PageHeader from '../components/PageHeader'
 
 export default function Trash() {
   const nav = useNavigate()
@@ -62,14 +63,20 @@ export default function Trash() {
   }
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
+    <div className="safe-top mx-auto max-w-2xl px-4">
       <div className="mb-2 flex items-center gap-2">
-        <button onClick={() => nav('/settings')} className="rounded-full bg-[var(--color-surface-2)] p-1.5">
-          <IconChevron size={18} />
-        </button>
-        <h1 className="text-xl font-semibold">{t('trash.title')}</h1>
+        <PageHeader
+          emoji="🗑️"
+          tint="gray"
+          title={t('trash.title')}
+          left={
+            <button onClick={() => nav('/settings')} className="icon-btn mb-1.5">
+              <IconChevron size={18} />
+            </button>
+          }
+        />
       </div>
-      <p className="mb-4 text-xs text-[var(--color-muted)]">{t('trash.info')}</p>
+      <p className="-mt-2 mb-4 text-sm font-medium text-[var(--color-muted)]">{t('trash.info')}</p>
 
       {loading ? (
         <div className="flex justify-center py-16 text-[var(--color-muted)]">
@@ -86,7 +93,7 @@ export default function Trash() {
           </Button>
         </div>
       ) : items.length === 0 ? (
-        <EmptyState>{t('trash.empty')}</EmptyState>
+        <EmptyState emoji="🧹">{t('trash.empty')}</EmptyState>
       ) : (
         <ul className="space-y-2">
           {items.map((f) => (

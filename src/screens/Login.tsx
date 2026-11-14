@@ -47,27 +47,21 @@ export default function Login({
 
   return (
     <div className="safe-top flex min-h-full flex-col items-center justify-center p-6">
-      <div className="glass w-full max-w-sm rounded-3xl p-6">
-        <div className="mb-8 text-center">
-          <Logo size={64} className="mx-auto mb-4 rounded-2xl shadow-lg" />
-          <h1 className="text-2xl font-semibold">{t('app.name')}</h1>
-          <p className="mt-1 text-sm text-[var(--color-muted)]">
-            {t('login.title')}
-          </p>
-        </div>
+      <div className="mb-7 text-center">
+        <Logo size={88} className="mx-auto mb-5 rounded-[26px] shadow-[0_18px_40px_-12px_rgba(58,109,240,0.55)]" />
+        <h1 className="large-title">{t('app.name')}</h1>
+        <p className="page-sub">☁️ {t('login.title')} 💙</p>
+      </div>
+      <div className="glass w-full max-w-sm rounded-[28px] p-6">
 
         {/* Choix de la langue dès l'ouverture, avant même de se connecter. */}
-        <div className="mb-6 flex justify-center gap-2">
+        <div className="seg mb-6 flex w-full">
           {LANGS.map(({ code, label, Flag }) => (
             <button
               key={code}
               type="button"
               onClick={() => setLang(code)}
-              className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm transition ${
-                lang === code
-                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]/40'
-                  : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)]'
-              }`}
+              className={`flex flex-1 items-center justify-center gap-2 ${lang === code ? 'seg-on' : ''}`}
             >
               <Flag
                 size={22}
@@ -95,7 +89,7 @@ export default function Login({
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
-              className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none focus:border-[var(--color-accent)]"
+              className="field w-full"
             />
             {sent && (
               <p className="rounded-xl border border-[var(--color-success)]/40 bg-[var(--color-success)]/10 px-4 py-2.5 text-sm text-[var(--color-success)]">
@@ -124,7 +118,7 @@ export default function Login({
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
-              className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none focus:border-[var(--color-accent)]"
+              className="field w-full"
             />
             <PasswordInput
               value={password}
@@ -136,8 +130,8 @@ export default function Login({
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={loading} className="w-full">
-              {loading ? <Spinner /> : t('login.submit')}
+            <Button type="submit" disabled={loading} className="w-full py-3 text-base">
+              {loading ? <Spinner /> : `${t('login.submit')} →`}
             </Button>
             <button
               type="button"

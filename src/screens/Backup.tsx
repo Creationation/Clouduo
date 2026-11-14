@@ -3,6 +3,7 @@ import { useQueue } from '../lib/queue'
 import { useI18n } from '../lib/i18n'
 import { Button, formatBytes } from '../components/ui'
 import QueueList from '../components/QueueList'
+import PageHeader from '../components/PageHeader'
 
 export default function Backup() {
   const { add, items } = useQueue()
@@ -24,8 +25,8 @@ export default function Backup() {
   }, [items])
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-2 text-xl font-semibold">{t('backup.title')}</h1>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader emoji="🛟" tint="mint" title={t('backup.title')} />
 
       <Button onClick={() => input.current?.click()} className="w-full py-4">
         📥 {t('backup.cta')}

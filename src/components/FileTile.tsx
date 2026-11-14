@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FileRow } from '../lib/types'
-import { IconPlay, IconGallery, IconDoc } from './icons'
+import { IconPlay } from './icons'
 import { signOne } from '../lib/urls'
 
 function fmtDuration(s?: number | null) {
@@ -65,7 +65,7 @@ export default function FileTile({
   return (
     <button
       onClick={onClick}
-      className="group relative aspect-square w-full overflow-hidden rounded-xl bg-[var(--color-surface-2)]"
+      className="tile group relative block aspect-square w-full overflow-hidden bg-[var(--color-surface-2)]"
     >
       {src ? (
         <img
@@ -79,24 +79,20 @@ export default function FileTile({
       ) : (
         // Repli sobre: un dégradé et un pictogramme, jamais d'émoji ni
         // d'icône cassée. La tuile garde exactement la même surface.
-        <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/25 to-white/5 text-[var(--color-muted)]">
-          {file.kind === 'other' ? (
-            <IconDoc size={22} />
-          ) : (
-            <IconGallery size={22} />
-          )}
+        <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/40 to-white/5 text-2xl">
+          {file.kind === 'other' ? '📄' : file.kind === 'video' ? '🎬' : '🖼️'}
         </span>
       )}
 
       {file.kind === 'video' && (
         <>
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-black/35 p-1.5 text-white backdrop-blur-sm">
+            <span className="rounded-full bg-black/30 p-2 text-white shadow-lg backdrop-blur-md">
               <IconPlay size={14} />
             </span>
           </span>
           {dur && (
-            <span className="pointer-events-none absolute bottom-1 right-1 rounded-md bg-black/55 px-1.5 text-[10px] font-medium text-white">
+            <span className="pointer-events-none absolute bottom-1.5 right-1.5 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md">
               {dur}
             </span>
           )}

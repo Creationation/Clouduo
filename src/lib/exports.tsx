@@ -18,12 +18,18 @@ import { saveFile, AppTooOldError } from './saveFile'
 import { useI18n } from './i18n'
 import { useToast } from './toast'
 import { errorText, uploadErrorKey } from './uploadErrors'
+import { logger } from './log'
+import { track, clearMeter } from './speed'
+import { createTask, markTaskItem } from './tasks'
 import type { FileRow } from './types'
 
 interface ExportContextValue {
   items: ExportItem[]
-  /** Met des fichiers en file d'enregistrement. Rend la main aussitôt. */
-  add: (files: FileRow[]) => Promise<void>
+  /** Met des fichiers en file d'enregistrement. Rend la main aussitôt.
+   *  `reuse` (fileId -> id d'origine) : reprise depuis une tâche. */
+  add: (files: FileRow[], reuse?: Map<string, string>) => Promise<void>
+  /** Relance ces enregistrements ; renvoie ceux qui ne sont plus en file. */
+  retryMany: (ids: string[]) => string[]
   retry: (id: string) => void
   remove: (id: string) => void
   clearFinished: () => void
@@ -37,8 +43,9 @@ const isFinished = (s: ExportItem['status']) => s === 'done' || s === 'error'
 // Comme les envois: une coupure reseau au milieu de 200 enregistrements ne
 // doit pas laisser une colonne d'erreurs rouges. On reessaie tout seul, en
 // espacant, et on n'abandonne qu'apres plusieurs echecs.
-const RETRY_MAX = 6
-const retryDelay = (n: number) => Math.min(60_000, 2000 * 2 ** n)
+const RETRY_MAX = 10
+const retryDelay = (n: number) => Math.min(120_000, 2000 * 2 ** n)
+const OFFLINE_WAIT = 5 * 60_000
 
 /**
  * File des enregistrements (cloud vers téléphone).
@@ -90,27 +97,50 @@ export function ExportProvider({ children }: { children: ReactNode }) {
       next.status = 'running'
       await persist(next)
       rerender()
+      const t0 = performance.now()
+      logger.info('export', 'enregistrement', { file: next.name })
       try {
-        const where = await saveFile({
-          name: next.name,
-          r2_key: next.r2_key,
-          mime_type: next.mime,
-          taken_at: next.takenAt,
+        const where = await saveFile(
+          {
+            name: next.name,
+            r2_key: next.r2_key,
+            mime_type: next.mime,
+            taken_at: next.takenAt,
+          },
+          (loaded, total) => {
+            track(next.id, loaded, total > 0 ? total : next.size ?? loaded)
+            next.progress = total > 0 ? loaded / total : 0
+          },
+        )
+        clearMeter(next.id)
+        markTaskItem(next.id, { status: 'done', fileId: next.fileId })
+        logger.info('export', 'enregistré', {
+          file: next.name,
+          where,
+          ms: Math.round(performance.now() - t0),
+          remote: true,
         })
         next.status = 'done'
         next.where = where
         next.error = undefined
         retries.current.delete(next.id)
       } catch (e) {
+        clearMeter(next.id)
+        next.progress = 0
         const msg = errorText(e)
         const n = retries.current.get(next.id) ?? 0
-        if (
-          !(e instanceof AppTooOldError) &&
-          uploadErrorKey(msg) === 'upload.errNet' &&
-          n < RETRY_MAX
-        ) {
-          // Reseau: le travail reste en attente, sans bandeau rouge.
-          retries.current.set(next.id, n + 1)
+        logger.warn('export', 'échec', {
+          file: next.name,
+          cause: msg,
+          essai: n,
+          ms: Math.round(performance.now() - t0),
+        })
+        const net = !(e instanceof AppTooOldError) && uploadErrorKey(msg) === 'upload.errNet'
+        if (net && (n < RETRY_MAX || !navigator.onLine)) {
+          // Reseau: le travail reste en attente, sans bandeau rouge. Hors
+          // ligne, on n'use pas les tentatives : le retour du réseau relance.
+          const offline = !navigator.onLine
+          if (!offline) retries.current.set(next.id, n + 1)
           waiting.current.add(next.id)
           next.status = 'pending'
           next.error = undefined
@@ -123,11 +153,12 @@ export function ExportProvider({ children }: { children: ReactNode }) {
               timers.current.delete(id)
               waiting.current.delete(id)
               pump()
-            }, retryDelay(n)),
+            }, offline ? OFFLINE_WAIT : retryDelay(n)),
           )
           return
         }
         next.status = 'error'
+        markTaskItem(next.id, { status: 'error', error: msg })
         next.error =
           e instanceof AppTooOldError
             ? t('file.appTooOld')
@@ -150,24 +181,39 @@ export function ExportProvider({ children }: { children: ReactNode }) {
       }
       await persist(next)
       rerender()
-    }).finally(() => {
+    }, `enregistrement ${next.name}`).finally(() => {
       running.current = false
       pump()
     })
   }
 
-  const add: ExportContextValue['add'] = async (files) => {
+  const add: ExportContextValue['add'] = async (files, reuse) => {
     const created: ExportItem[] = files.map((f) => ({
-      id: crypto.randomUUID(),
+      id: reuse?.get(f.id) ?? crypto.randomUUID(),
       fileId: f.id,
       name: f.name,
       r2_key: f.r2_key,
       mime: f.mime_type,
       takenAt: f.taken_at,
+      size: f.size_bytes,
       status: 'pending',
       createdAt: Date.now(),
     }))
     if (!created.length) return
+    const reused = new Set(reuse ? [...reuse.values()] : [])
+    for (const c of created) if (reused.has(c.id)) markTaskItem(c.id, { status: 'pending', error: undefined })
+    const fresh = created.filter((c) => !reused.has(c.id))
+    if (fresh.length) void createTask(
+      'export',
+      fresh.map((c) => ({
+        qid: c.id,
+        name: c.name,
+        size: c.size ?? 0,
+        kind: files.find((f) => f.id === c.fileId)?.kind,
+        status: 'pending' as const,
+        fileId: c.fileId,
+      })),
+    )
     itemsRef.current.push(...created)
     await putExports(created)
     rerender()
@@ -186,6 +232,7 @@ export function ExportProvider({ children }: { children: ReactNode }) {
     if (!it) return
     retries.current.delete(id)
     clearWait(id)
+    markTaskItem(id, { status: 'pending', error: undefined })
     it.status = 'pending'
     it.error = undefined
     persist(it)
@@ -194,11 +241,24 @@ export function ExportProvider({ children }: { children: ReactNode }) {
   }
 
   const remove = (id: string) => {
+    const it = itemsRef.current.find((i) => i.id === id)
+    if (it && it.status !== 'done') markTaskItem(id, { status: 'removed' })
+    clearMeter(id)
     clearWait(id)
     retries.current.delete(id)
     itemsRef.current = itemsRef.current.filter((i) => i.id !== id)
     deleteExport(id)
     rerender()
+  }
+
+  const retryMany = (ids: string[]): string[] => {
+    const missing: string[] = []
+    for (const id of ids) {
+      const it = itemsRef.current.find((i) => i.id === id)
+      if (!it) missing.push(id)
+      else if (it.status === 'error') retry(id)
+    }
+    return missing
   }
 
   const clearFinished = () => {
@@ -272,6 +332,7 @@ export function ExportProvider({ children }: { children: ReactNode }) {
         remove,
         clearFinished,
         activeCount,
+        retryMany,
       }}
     >
       {children}

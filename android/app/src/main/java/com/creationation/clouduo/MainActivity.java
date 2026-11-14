@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         // qui a lancé l'application.
         registerPlugin(ShareTargetPlugin.class);
         registerPlugin(MediaSavePlugin.class);
+        registerPlugin(BackgroundWorkPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

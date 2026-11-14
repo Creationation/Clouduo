@@ -12,11 +12,19 @@
  * niveau de l'application, pas de l'écran affiché.
  */
 
+import { logger } from './log'
+
 type Task<T> = () => Promise<T>
 
 let tail: Promise<unknown> = Promise.resolve()
 let waiting = 0
 let active = false
+let activeLabel: string | null = null
+
+/** Ce qui occupe la file en ce moment (affiché dans le Journal). */
+export function laneActive(): string | null {
+  return activeLabel
+}
 
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((l) => l())
@@ -37,17 +45,36 @@ export function onLaneChange(cb: () => void): () => void {
  * rend, et laisse passer ses erreurs: la file avance quoi qu'il arrive, un
  * travail qui échoue ne bloque jamais les suivants.
  */
-export function runExclusive<T>(task: Task<T>): Promise<T> {
+export function runExclusive<T>(task: Task<T>, label = 'travail'): Promise<T> {
   waiting += 1
   notify()
+  const queuedAt = performance.now()
   const result = tail.then(async () => {
     waiting -= 1
     active = true
+    activeLabel = label
     notify()
+    const t0 = performance.now()
+    const waited = Math.round(t0 - queuedAt)
+    if (waited > 30_000) {
+      logger.info('app', `${label}: a attendu son tour ${Math.round(waited / 1000)} s`, {
+        enAttente: waiting,
+      })
+    }
+    // Un travail qui dure sans fin bloque tous les suivants : on le signale
+    // dans le journal (toutes les 2 min) pour savoir lequel.
+    const slow = window.setInterval(() => {
+      logger.warn('app', `${label}: toujours en cours`, {
+        depuis: `${Math.round((performance.now() - t0) / 1000)} s`,
+        enAttente: waiting,
+      })
+    }, 120_000)
     try {
       return await task()
     } finally {
+      clearInterval(slow)
       active = false
+      activeLabel = null
       notify()
     }
   })

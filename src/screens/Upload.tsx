@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQueue } from '../lib/queue'
 import { useI18n } from '../lib/i18n'
 import { useAuth } from '../lib/auth'
 import { filesFromDataTransfer, filesFromInput } from '../lib/dropFiles'
 import type { Scope } from '../lib/types'
 import QueueList from '../components/QueueList'
-import Logo from '../components/Logo'
-import { IconSend } from '../components/icons'
+import TransferPanel from '../components/TransferPanel'
+import BackgroundHint from '../components/BackgroundHint'
+import PageHeader from '../components/PageHeader'
 import { Button, Spinner, formatBytes } from '../components/ui'
 import { useToast } from '../lib/toast'
 import {
@@ -22,6 +24,7 @@ type Dest = 'personal' | 'shared' | 'send'
 
 export default function Upload() {
   const { add } = useQueue()
+  const nav = useNavigate()
   const { t } = useI18n()
   const { other } = useAuth()
   const { show: toast } = useToast()
@@ -107,25 +110,38 @@ export default function Upload() {
   if (other) destButtons.push({ key: 'send', label: other.display_name, icon: true })
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-3 text-xl font-semibold">{t('upload.title')}</h1>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader
+        emoji="⬆️"
+        tint="violet"
+        title={t('upload.title')}
+        right={
+          <button onClick={() => nav('/tasks')} className="pill">
+            🗂️ {t('tasks.title')}
+          </button>
+        }
+      />
+      <TransferPanel kind="up" />
+      <BackgroundHint />
 
       {/* Destination: perso, Commun, ou envoi direct à l'autre */}
-      <div className="mb-1 text-xs text-[var(--color-muted)]">{t('upload.dest')}</div>
+      <p className="section-label mt-0">{t('upload.dest')}</p>
       {/* Passage à la ligne, jamais de défilement horizontal: sur téléphone,
           un onglet qui dépasse doit descendre dessous, pas obliger à faire
           glisser du doigt pour découvrir qu'il existe. */}
-      <div className="mb-3 flex flex-wrap gap-1 rounded-2xl bg-[var(--color-surface)] p-1">
+      <div className="mb-4 grid grid-cols-3 gap-2">
         {destButtons.map((d) => (
           <button
             key={d.key}
             onClick={() => setDest(d.key)}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm ${
-              dest === d.key ? 'glass-accent' : 'text-[var(--color-muted)]'
+            className={`glass flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-sm font-semibold transition active:scale-[0.97] ${
+              dest === d.key ? 'outline-2 outline-offset-0 outline-[var(--color-accent)] [outline-style:solid]' : 'opacity-75'
             }`}
           >
-            {d.icon && <IconSend size={14} />}
-            {d.label}
+            <span className={`emoji-tile lg ${d.key === 'personal' ? 'tint-blue' : d.key === 'shared' ? 'tint-pink' : 'tint-peach'}`}>
+              {d.key === 'personal' ? '🖼️' : d.key === 'shared' ? '🤝' : '💌'}
+            </span>
+            <span className="max-w-full truncate">{d.label}</span>
           </button>
         ))}
       </div>
@@ -136,7 +152,7 @@ export default function Upload() {
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t('upload.note')}
-            className="w-full rounded-xl bg-[var(--color-surface)] px-4 py-2.5 text-sm outline-none"
+            className="field w-full"
           />
           <p className="mt-1.5 text-xs text-[var(--color-muted)]">
             {t('upload.sendHint')} {other.display_name}
@@ -189,21 +205,21 @@ export default function Upload() {
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
         onClick={() => fileInput.current?.click()}
-        className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 text-center transition ${
+        className={`glass flex cursor-pointer flex-col items-center justify-center rounded-[26px] border-2 border-dashed px-6 py-12 text-center transition ${
           dragOver
-            ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30'
-            : 'border-[var(--color-border)] bg-[var(--color-surface)]'
+            ? 'scale-[1.01] border-[var(--color-accent)]'
+            : 'border-[rgb(var(--accent-rgb)/0.25)]'
         }`}
       >
-        <Logo size={44} className="mb-3 rounded-xl opacity-90" />
+        <span className="emoji-tile xl tint-violet mb-4">☁️</span>
         {scanning ? (
           <p className="text-sm text-[var(--color-muted)]">
             {t('upload.scanning')} {scanning > 1 ? scanning : ''}
           </p>
         ) : (
           <>
-            <p className="text-sm">{t('upload.drop')}</p>
-            <p className="mt-1 text-xs text-[var(--color-muted)]">{t('upload.dropHint')}</p>
+            <p className="text-lg font-extrabold tracking-tight">{t('upload.drop')}</p>
+            <p className="mt-1 text-sm font-medium text-[var(--color-muted)]">{t('upload.dropHint')}</p>
           </>
         )}
       </div>
@@ -217,25 +233,18 @@ export default function Upload() {
       )}
 
       {/* Sélection manuelle: fichiers, dossier (PC), caméra (mobile) */}
-      <div className="mt-3 grid grid-cols-3 gap-3">
-        <button
-          onClick={() => fileInput.current?.click()}
-          className="rounded-xl bg-[var(--color-surface-2)] py-3 text-sm"
-        >
-          {t('upload.mobile')}
-        </button>
-        <button
-          onClick={() => folderInput.current?.click()}
-          className="rounded-xl bg-[var(--color-surface-2)] py-3 text-sm"
-        >
-          {t('upload.folder')}
-        </button>
-        <button
-          onClick={() => cameraInput.current?.click()}
-          className="rounded-xl bg-[var(--color-surface-2)] py-3 text-sm"
-        >
-          {t('upload.camera')}
-        </button>
+      <div className="list-group mt-4">
+        {[
+          { ref: fileInput, emoji: '🖼️', tint: 'tint-blue', label: t('upload.mobile') },
+          { ref: folderInput, emoji: '📁', tint: 'tint-yellow', label: t('upload.folder') },
+          { ref: cameraInput, emoji: '📸', tint: 'tint-pink', label: t('upload.camera') },
+        ].map((b) => (
+          <button key={b.emoji} onClick={() => b.ref.current?.click()} className="list-row">
+            <span className={`emoji-tile ${b.tint}`}>{b.emoji}</span>
+            <span className="flex-1">{b.label}</span>
+            <span className="list-chevron">›</span>
+          </button>
+        ))}
       </div>
 
       <input

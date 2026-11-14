@@ -24,6 +24,10 @@ import { runExclusive } from './lane'
 import { processItem } from './uploader'
 import { invokeFunction, supabase } from './supabase'
 import { errorText, uploadErrorKey } from './uploadErrors'
+import { logger } from './log'
+import { track, clearMeter } from './speed'
+import { createTask, markTaskItem } from './tasks'
+import { useNavigate } from 'react-router-dom'
 import type { Scope } from './types'
 
 // Un fichier à la fois. Trois envois simultanés ne vont pas plus vite (la
@@ -37,8 +41,11 @@ const CONCURRENCY = 1
 // L'app est souvent en fond, sur un téléphone qui change de wifi ou perd la
 // 4G: on repart tout seul, en espaçant les tentatives, et on ne dérange
 // l'utilisateur que si on finit par abandonner.
-const RETRY_MAX = 6
-const retryDelay = (n: number) => Math.min(60_000, 1000 * 2 ** n)
+const RETRY_MAX = 10
+const retryDelay = (n: number) => Math.min(120_000, 1500 * 2 ** n)
+// Hors ligne : on n'use pas les tentatives, on attend le retour du réseau
+// (l'événement « online » relance tout). Ce délai n'est qu'un filet.
+const OFFLINE_WAIT = 5 * 60_000
 // Session expirée pendant que l'app dormait, ou URL signée périmée (HTTP 403):
 // une nouvelle session et une nouvelle signature suffisent presque toujours.
 const AUTH_RETRY_MAX = 2
@@ -70,6 +77,10 @@ interface AddOptions {
   folderId?: string | null
   sendToUserId?: string
   note?: string
+  /** Reprise depuis une tâche : « nom|taille » -> identifiant d'origine.
+   *  L'envoi garde son identifiant (donc sa place dans la tâche et sa clé de
+   *  stockage) au lieu de repartir comme un nouveau fichier. */
+  reuse?: Map<string, string>
 }
 
 interface QueueContextValue {
@@ -81,6 +92,9 @@ interface QueueContextValue {
   remove: (id: string) => void
   clearFinished: () => void
   activeCount: number
+  /** Relance ces envois. Renvoie ceux qu'il faut resélectionner (fichier
+   *  absent de l'appareil ou plus dans la file). */
+  retryMany: (ids: string[]) => string[]
 }
 
 const QueueContext = createContext<QueueContextValue>({} as QueueContextValue)
@@ -94,11 +108,15 @@ const isFinished = (s: QueueStatus) => s === 'done' || s === 'dedup'
 export function QueueProvider({ children }: { children: ReactNode }) {
   const { show: notify } = useToast()
   const { t } = useI18n()
+  const nav = useNavigate()
   const itemsRef = useRef<QueueItem[]>([])
   // Une rafale d'échecs (le réseau qui saute au milieu de vingt photos) ne
   // doit pas empiler vingt bandeaux rouges: le premier est détaillé, la suite
   // est résumée en une ligne.
-  const burst = useRef<{ n: number; timer: number | null }>({ n: 0, timer: null })
+  const burst = useRef<{ n: number; first?: string; timer: number | null }>({
+    n: 0,
+    timer: null,
+  })
   const controllers = useRef<Map<string, AbortController>>(new Map())
   const running = useRef<Set<string>>(new Set())
   const pausedIds = useRef<Set<string>>(new Set())
@@ -156,43 +174,76 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     dropBlob(it.id).catch(() => {})
   }
 
+  // Fin d'un fichier (réussi, déjà présent ou en échec) : on le note dans
+  // l'historique des tâches et on oublie sa mesure de débit.
+  const finishTracking = (item: QueueItem) => {
+    if (item.status === 'done' || item.status === 'dedup' || item.status === 'error') {
+      clearMeter(item.id)
+      markTaskItem(item.id, {
+        status: item.status,
+        fileId: item.fileId,
+        error: item.status === 'error' ? item.error : undefined,
+      })
+    }
+  }
+
+  // La barre de progression n'est écrite sur le disque que de temps en
+  // temps : la mesure de débit, elle, suit chaque avancée en mémoire.
+  const lastPersist = useRef<Map<string, number>>(new Map())
   const makeUpdate = (item: QueueItem) => async (patch: Partial<QueueItem>) => {
     Object.assign(item, patch)
-    await persist(item)
+    if (patch.progress !== undefined && item.status === 'uploading') {
+      track(item.id, patch.progress * item.size, item.size)
+    }
+    const onlyProgress = Object.keys(patch).length === 1 && patch.progress !== undefined
+    const now = Date.now()
+    if (!onlyProgress || now - (lastPersist.current.get(item.id) ?? 0) > 3000) {
+      lastPersist.current.set(item.id, now)
+      await persist(item)
+    }
     releaseBytes(item)
+    finishTracking(item)
     rerender()
   }
 
   const setStatus = (item: QueueItem, status: QueueStatus, error?: string) => {
     item.status = status
     if (error !== undefined) item.error = error
+    finishTracking(item)
     persist(item)
     releaseBytes(item)
     rerender()
   }
 
+  // Un seul bandeau par rafale, une fois la rafale finie, avec un accès
+  // direct au journal. Avant : un bandeau par fichier, puis un résumé, puis
+  // ceux des erreurs globales, le tout empilé pendant un lot de photos.
   const reportError = (name: string, msg: string) => {
     const key = uploadErrorKey(msg)
     const b = burst.current
     b.n += 1
-    if (b.n === 1) notify?.(`${name} · ${key ? t(key) : msg}`, 'error')
+    b.first = b.first ?? `${name} · ${key ? t(key) : msg}`
     if (b.timer) clearTimeout(b.timer)
     b.timer = window.setTimeout(() => {
-      if (b.n > 1) notify?.(`${b.n} ${t('upload.errMany')}`, 'error')
+      const text = b.n > 1 ? `${b.n} ${t('upload.errMany')}` : b.first!
+      notify?.(text, 'error', 8000, { label: t('logs.open'), run: () => nav('/logs') })
       b.n = 0
+      b.first = undefined
       b.timer = null
-    }, 4000)
+    }, 2500)
   }
 
   const start = async (item: QueueItem) => {
     running.current.add(item.id)
     const controller = new AbortController()
     controllers.current.set(item.id, controller)
+    logger.debug('upload', 'en file commune', { file: item.name })
     try {
       // File commune aux envois et aux enregistrements: chacun son tour,
       // dans l'ordre où il a été demandé.
-      await runExclusive(() =>
-        processItem(item, makeUpdate(item), controller.signal),
+      await runExclusive(
+        () => processItem(item, makeUpdate(item), controller.signal),
+        `envoi ${item.name}`,
       )
     } catch (e) {
       if (controller.signal.aborted) {
@@ -202,6 +253,39 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         const msg = errorText(e)
         const n = retries.current.get(item.id) ?? 0
         const kind = uploadErrorKey(msg)
+        // Session d'envoi en plusieurs parts expirée côté stockage (R2 les
+        // oublie après quelques jours) : la reprise échouerait à l'infini.
+        // On repart d'une session neuve, sans compter de tentative.
+        const staleMultipart =
+          !!item.uploadId && /nosuchupload|http 404/i.test(msg)
+        if (staleMultipart) {
+          logger.warn('upload', 'session d\'envoi expirée, on repart de zéro', { file: item.name })
+          item.uploadId = undefined
+          item.parts = []
+          item.partSize = undefined
+          item.status = 'pending'
+          item.error = undefined
+          persist(item)
+          rerender()
+          return
+        }
+        // Pas de réseau du tout : on attend son retour sans user les essais
+        // et sans afficher d'erreur. L'envoi reprend tout seul.
+        if (kind === 'upload.errNet' && !navigator.onLine) {
+          clearMeter(item.id)
+          waiting.current.add(item.id)
+          item.status = 'pending'
+          item.error = undefined
+          persist(item)
+          rerender()
+          const timer = window.setTimeout(() => {
+            timers.current.delete(item.id)
+            waiting.current.delete(item.id)
+            pump()
+          }, OFFLINE_WAIT)
+          timers.current.set(item.id, timer)
+          return
+        }
         // Perte de réseau: on retentera. Session expirée: on la renouvelle et
         // on retente, deux fois au plus. Manque de place ou fichier disparu
         // ne se règlent pas en réessayant, donc on s'arrête.
@@ -209,6 +293,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           (kind === 'upload.errNet' && n < RETRY_MAX) ||
           (kind === 'upload.errAuth' && n < AUTH_RETRY_MAX)
         if (retryable) {
+          logger.warn('upload', `nouvelle tentative ${n + 1} dans ${Math.round(retryDelay(n) / 1000)} s`, {
+            file: item.name,
+            cause: msg,
+          })
           if (kind === 'upload.errAuth') {
             await supabase.auth.refreshSession().catch(() => {})
           }
@@ -225,6 +313,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           }, retryDelay(n))
           timers.current.set(item.id, timer)
         } else {
+          logger.error('upload', 'abandon', {
+            file: item.name,
+            size: item.size,
+            cause: msg,
+            essais: n,
+            remote: true,
+          })
           setStatus(item, 'error', msg)
           // Une erreur d'envoi restait invisible tant qu'on ne regardait pas
           // la file: on la remonte à l'écran, quel que soit l'onglet affiché.
@@ -266,16 +361,55 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     // réception de présenter « 20 fichiers » en un seul envoi plutôt qu'en
     // vingt cartes à traiter une par une.
     const batchId = opts.sendToUserId ? uuid() : undefined
+    // Anti-doublon : le même fichier (nom + taille + date) déjà dans la file
+    // vers la même destination n'est pas ajouté une seconde fois. S'il y est
+    // en erreur ou sans ses octets (app fermée pendant un gros envoi), on lui
+    // rend le fichier : il reprend là où il s'était arrêté, sans tout renvoyer.
+    const keyOf = (name: string, size: number, lm: number | undefined) =>
+      `${name}|${size}|${lm ?? ''}|${opts.scope}|${opts.sendToUserId ?? ''}`
+    const known = new Map<string, QueueItem>()
+    for (const it of itemsRef.current) {
+      if (it.scope !== opts.scope || (it.sendToUserId ?? '') !== (opts.sendToUserId ?? '')) continue
+      known.set(keyOf(it.name, it.size, it.lastModified), it)
+    }
+    let skipped = 0
+    const revived: QueueItem[] = []
+    const seen = new Set<string>() // doublons à l'intérieur d'une même sélection
     for (const file of Array.from(files)) {
+      const k = keyOf(file.name, file.size, file.lastModified)
+      if (seen.has(k)) {
+        skipped++
+        continue
+      }
+      seen.add(k)
+      const prev = known.get(k)
+      if (prev && !isFinished(prev.status)) {
+        if (prev.status === 'error' || !prev.file) {
+          prev.file = file
+          prev.status = 'pending'
+          prev.error = undefined
+          retries.current.delete(prev.id)
+          markTaskItem(prev.id, { status: 'pending', error: undefined })
+          revived.push(prev)
+        } else {
+          skipped++
+        }
+        continue
+      }
+      // Déjà envoyé (fini dans la file) : on le remet, la vérification
+      // d'empreinte le confirmera sans renvoyer un seul octet.
       const mime = resolveMime(file)
       // Zéro octet: le téléphone a donné un nom sans contenu. Inutile de
       // l'envoyer, on le dit tout de suite au lieu de créer un fichier vide.
       const empty = file.size === 0
+      const reusedId = opts.reuse?.get(`${file.name}|${file.size}`)
+      if (reusedId && itemsRef.current.some((i) => i.id === reusedId)) continue
       created.push({
-        id: uuid(),
+        id: reusedId ?? uuid(),
         file,
         name: file.name,
         size: file.size,
+        lastModified: file.lastModified,
         mime,
         kind: detectKind(mime),
         scope: opts.scope,
@@ -289,6 +423,38 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         createdAt: Date.now(),
       })
     }
+    if (skipped) notify?.(`${skipped} ${t('upload.alreadyQueued')}`, 'info')
+    for (const it of revived) {
+      persist(it)
+      try {
+        if (it.file && (await roomForBlob(it.file.size))) await putBlob(it.id, it.file)
+      } catch {
+        /* reprise possible tant que l'app reste ouverte */
+      }
+    }
+    if (!created.length) {
+      rerender()
+      pump()
+      return
+    }
+    const reusedIds = new Set(opts.reuse ? [...opts.reuse.values()] : [])
+    for (const c of created) {
+      if (reusedIds.has(c.id)) markTaskItem(c.id, { status: 'pending', error: undefined })
+    }
+    const fresh = created.filter((c) => !reusedIds.has(c.id))
+    if (fresh.length) void createTask(
+      'upload',
+      fresh.map((c) => ({
+        qid: c.id,
+        name: c.name,
+        size: c.size,
+        kind: c.kind,
+        status: c.status === 'error' ? 'error' : 'pending',
+        error: c.error,
+      })),
+      opts.sendToUserId ? 'send' : opts.scope,
+      { folderId: opts.folderId ?? null, note: opts.note },
+    )
     itemsRef.current.push(...created)
     // Une seule transaction: ajouter un dossier de milliers de fichiers doit
     // rester instantané. Les lignes sont légères, les octets suivent à part.
@@ -347,6 +513,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     // tentatives automatiques.
     retries.current.delete(id)
     clearWait(id)
+    markTaskItem(id, { status: 'pending', error: undefined })
     if (it) {
       it.status = 'pending'
       it.error = undefined
@@ -370,9 +537,27 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         uploadId: it.uploadId,
       }).catch(() => {})
     }
+    if (it && !isFinished(it.status)) markTaskItem(id, { status: 'removed' })
+    clearMeter(id)
     itemsRef.current = itemsRef.current.filter((i) => i.id !== id)
     deleteItem(id)
     rerender()
+  }
+
+  const retryMany = (ids: string[]): string[] => {
+    const missing: string[] = []
+    for (const id of ids) {
+      const it = itemsRef.current.find((i) => i.id === id)
+      if (!it || !it.file) {
+        missing.push(id)
+        continue
+      }
+      if (it.status === 'error' || it.status === 'paused') {
+        pausedIds.current.delete(id)
+        retry(id)
+      }
+    }
+    return missing
   }
 
   const clearFinished = () => {
@@ -478,6 +663,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         remove,
         clearFinished,
         activeCount,
+        retryMany,
       }}
     >
       {children}

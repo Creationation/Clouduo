@@ -25,7 +25,7 @@ export default function PasswordInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         required={required}
-        className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 pr-12 text-sm outline-none focus:border-[var(--color-accent)]"
+        className="field w-full pr-12"
       />
       <button
         type="button"

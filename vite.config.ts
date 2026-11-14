@@ -4,7 +4,15 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
+// Version visible dans le Journal : permet de savoir quel code tourne
+// vraiment sur un téléphone (service worker, APK ancienne).
+const BUILD = new Date().toISOString().slice(0, 16).replace('T', ' ')
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? '0'),
+    __BUILD_TIME__: JSON.stringify(BUILD),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -16,8 +24,8 @@ export default defineConfig({
         short_name: 'BubuCloud',
         description: 'Notre cloud privé',
         lang: 'fr',
-        theme_color: '#dbe4ff',
-        background_color: '#eef2ff',
+        theme_color: '#eef0f8',
+        background_color: '#eef0f8',
         display: 'standalone',
         // 'any' et non 'portrait': une galerie photo se regarde aussi en
         // paysage, et l'app tourne également sur tablette et bureau.

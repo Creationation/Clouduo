@@ -17,6 +17,12 @@ import { useI18n } from '../lib/i18n'
 import { useToast } from '../lib/toast'
 import { Button, EmptyState, Spinner, formatBytes } from '../components/ui'
 import type { FileRow } from '../lib/types'
+import PageHeader from '../components/PageHeader'
+import { MailSwitch } from '../components/MailSwitch'
+import FileChoiceSheet from '../components/FileChoiceSheet'
+import ReceivedSection from '../components/ReceivedSection'
+import { myCopies } from '../lib/dupes'
+import { useLocate, fileRow } from '../lib/locate'
 
 // Combien d'aperçus la bande repliée montre avant de proposer de déplier.
 const PREVIEW = 6
@@ -26,18 +32,19 @@ function Thumb({
   url,
   onOpen,
   small,
+  dup,
 }: {
   file: FileRow
   url?: string
   onOpen: () => void
   small?: boolean
+  dup?: boolean
 }) {
   return (
     <button
       onClick={onOpen}
-      className={`relative overflow-hidden rounded-lg bg-[var(--color-surface-2)] ${
-        small ? 'h-16 w-16 shrink-0' : 'aspect-square w-full'
-      }`}
+      data-small={small ? '1' : undefined}
+      className="tile relative block aspect-square w-full overflow-hidden bg-[var(--color-surface-2)]"
       aria-label={file.name}
     >
       {url ? (
@@ -54,6 +61,7 @@ function Thumb({
           </span>
         </span>
       )}
+      {dup && <span className="dup-tag">🔁</span>}
     </button>
   )
 }
@@ -69,12 +77,49 @@ export default function Inbox() {
   const [busy, setBusy] = useState<string | null>(null)
   const [accepted, setAccepted] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const locate = useLocate()
+  // Fichier touché en attente : voir, accepter, refuser.
+  const [choice, setChoice] = useState<{ tr: InboxTransfer; batch: InboxBatch } | null>(null)
+  // « Déjà reçus » se recharge après chaque acceptation.
+  const [recvKey, setRecvKey] = useState(0)
+  // Fichiers proposés que j'ai déjà (même contenu, chez moi ou dans le Commun).
+  const [copies, setCopies] = useState<Map<string, FileRow>>(new Map())
+  const copyOf = (f?: FileRow | null) => (f?.content_hash ? copies.get(f.content_hash) : undefined)
+  const loadReceived = () => setRecvKey((k) => k + 1)
+
+  // Après acceptation : un raccourci pour aller voir où c'est rangé.
+  const offerLocate = (id?: string) =>
+    toast(`✓ ${t('inbox.accepted')}`, 'success', 6000, {
+      label: `📍 ${t('choice.locateShort')}`,
+      run: async () => {
+        const row = id
+          ? await fileRow(id)
+          : (await loadLatestReceived())
+        if (row) locate(row)
+      },
+    })
+
+  const loadLatestReceived = async (): Promise<FileRow | null> => {
+    const { data: s } = await supabase.auth.getSession()
+    const me = s.session?.user.id
+    if (!me) return null
+    const { data } = await supabase
+      .from('files')
+      .select('*')
+      .eq('owner_id', me)
+      .not('transferred_from', 'is', null)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+    return ((data ?? [])[0] as FileRow | undefined) ?? null
+  }
 
   const load = async () => {
     setLoadError(null)
     try {
       const rows = await listInbox()
       setBatches(groupInbox(rows))
+      myCopies(rows.map((r) => r.file?.content_hash)).then(setCopies).catch(() => {})
       const keys = rows.map((r) => r.file?.thumb_key).filter(Boolean) as string[]
       if (keys.length)
         signBatch(keys)
@@ -131,6 +176,8 @@ export default function Inbox() {
         null,
       )
       setAccepted((v) => v + n)
+      void loadReceived()
+      offerLocate()
     })
 
   const onDeclineBatch = (b: InboxBatch) =>
@@ -140,8 +187,10 @@ export default function Inbox() {
 
   const onAcceptOne = (tr: InboxTransfer) =>
     run(tr.id, async () => {
-      await acceptTransfer(tr.id, null)
+      const newId = await acceptTransfer(tr.id, null)
       setAccepted((v) => v + 1)
+      void loadReceived()
+      offerLocate(newId)
     })
 
   const onDeclineOne = (tr: InboxTransfer) =>
@@ -152,8 +201,9 @@ export default function Inbox() {
   const urlOf = (f: FileRow) => (f.thumb_key ? thumbs[f.thumb_key] : undefined)
 
   return (
-    <div className="safe-top mx-auto max-w-2xl p-4">
-      <h1 className="mb-4 text-xl font-semibold">{t('inbox.title')}</h1>
+    <div className="safe-top mx-auto max-w-2xl px-4">
+      <PageHeader emoji="📥" tint="mint" title={t('inbox.title')} />
+      <MailSwitch />
 
       {accepted > 0 && (
         <p className="page-in mb-4 rounded-xl border border-[var(--color-success)]/40 bg-[var(--color-success)]/10 px-4 py-2.5 text-sm text-[var(--color-success)]">
@@ -176,7 +226,7 @@ export default function Inbox() {
           </Button>
         </div>
       ) : batches.length === 0 ? (
-        <EmptyState>{t('inbox.empty')}</EmptyState>
+        <EmptyState emoji="📭">{t('inbox.empty')}</EmptyState>
       ) : (
         <ul className="space-y-3">
           {batches.map((b) => {
@@ -186,19 +236,42 @@ export default function Inbox() {
             const strip = b.files.slice(0, PREVIEW)
             const rest = count - strip.length
             return (
-              <li key={b.key} className="glass rounded-2xl p-3">
+              <li key={b.key} className="glass rounded-[24px] p-4">
                 {/* En-tête: qui, combien, quel poids */}
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <p className="min-w-0 truncate text-sm">
-                    <strong>{b.senderName || t('inbox.from')}</strong>{' '}
-                    {t('inbox.sentYou')} {count}{' '}
-                    {count > 1 ? t('inbox.files') : t('inbox.file')}
-                  </p>
-                  <span className="shrink-0 text-xs text-[var(--color-muted)]">
-                    {formatBytes(b.totalBytes)}
-                  </span>
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="avatar">{(b.senderName || '?').slice(0, 1).toUpperCase()}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[0.95rem] font-bold">
+                      {b.senderName || t('inbox.from')}
+                    </p>
+                    <p className="truncate text-sm font-medium text-[var(--color-muted)]">
+                      📦 {count} {count > 1 ? t('inbox.files') : t('inbox.file')} · {formatBytes(b.totalBytes)}
+                    </p>
+                  </div>
                 </div>
-                {b.note && <p className="mb-2 text-xs italic">« {b.note} »</p>}
+                {b.note && <p className="bubble mb-3">{b.note}</p>}
+                {(() => {
+                  const dups = b.transfers.filter((x) => copyOf(x.file))
+                  if (!dups.length) return null
+                  return (
+                    <div className="dup-banner mb-3">
+                      <span className="text-lg">🔁</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold">
+                          {dups.length} {t('dupes.youHave')}
+                        </p>
+                        <p className="text-xs font-medium text-[var(--color-muted)]">{t('dupes.noDouble')}</p>
+                      </div>
+                      <button
+                        onClick={() => run(b.key, async () => void (await declineBatch(dups.map((x) => x.id))))}
+                        disabled={busy === b.key}
+                        className="pill text-xs"
+                      >
+                        {t('dupes.dismiss')}
+                      </button>
+                    </div>
+                  )
+                })()}
 
                 {/* Aperçus. Replié: une bande. Déplié: la grille complète. */}
                 {expanded ? (
@@ -209,8 +282,9 @@ export default function Inbox() {
                           <>
                             <Thumb
                               file={tr.file}
+                              dup={!!copyOf(tr.file)}
                               url={urlOf(tr.file)}
-                              onOpen={() => openAt(b, tr.file as FileRow)}
+                              onOpen={() => setChoice({ tr, batch: b })}
                             />
                             <p className="mt-1 truncate text-[10px] text-[var(--color-muted)]">
                               {tr.file.name}
@@ -241,20 +315,24 @@ export default function Inbox() {
                     ))}
                   </ul>
                 ) : (
-                  <div className="mb-3 flex gap-2 overflow-hidden">
+                  <div className="mb-4 grid grid-cols-4 gap-1.5">
                     {strip.map((f) => (
                       <Thumb
                         key={f.id}
                         file={f}
+                        dup={!!copyOf(f)}
                         url={urlOf(f)}
                         small
-                        onOpen={() => openAt(b, f)}
+                        onOpen={() => {
+                          const tr = b.transfers.find((x) => x.file?.id === f.id)
+                          if (tr) setChoice({ tr, batch: b })
+                        }}
                       />
                     ))}
                     {rest > 0 && (
                       <button
                         onClick={() => setOpen((p) => ({ ...p, [b.key]: true }))}
-                        className="h-16 w-16 shrink-0 rounded-lg bg-[var(--color-surface-2)] text-sm text-[var(--color-muted)]"
+                        className="aspect-square w-full rounded-xl bg-[var(--seg-bg)] text-base font-bold"
                       >
                         +{rest}
                       </button>
@@ -263,18 +341,18 @@ export default function Inbox() {
                 )}
 
                 {/* Actions: tout l'envoi d'un coup, sans geste répété */}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     onClick={() => onAcceptBatch(b)}
                     disabled={working}
-                    className="flex-1 py-2 text-sm"
+                    className="flex-1 py-2.5 text-sm"
                   >
-                    {working ? t('inbox.working') : t('inbox.acceptAll')}
+                    {working ? t('inbox.working') : `✓ ${t('inbox.acceptAll')}`}
                   </Button>
                   <button
                     onClick={() => onDeclineBatch(b)}
                     disabled={working}
-                    className="rounded-xl px-3 py-2 text-sm text-[var(--color-muted)]"
+                    className="pill"
                   >
                     {t('inbox.declineAll')}
                   </button>
@@ -283,7 +361,7 @@ export default function Inbox() {
                       onClick={() =>
                         setOpen((p) => ({ ...p, [b.key]: !expanded }))
                       }
-                      className="rounded-xl px-2 py-2 text-xs text-[var(--color-muted)] underline"
+                      className="pill"
                     >
                       {expanded ? t('inbox.hide') : t('inbox.seeAll')}
                     </button>
@@ -294,6 +372,44 @@ export default function Inbox() {
           })}
         </ul>
       )}
+
+      {/* Déjà reçus : par jour, sélection une par une ou par jour */}
+      <ReceivedSection refreshKey={recvKey} />
+
+      {/* Fichier en attente */}
+      <FileChoiceSheet
+        file={choice?.tr.file ?? null}
+        onClose={() => setChoice(null)}
+        canLocate={false}
+        onView={choice?.tr.file ? () => openAt(choice.batch, choice.tr.file as FileRow) : undefined}
+        extra={
+          choice
+            ? [
+                ...(copyOf(choice.tr.file)
+                  ? [
+                      {
+                        emoji: '📍',
+                        tint: 'violet' as const,
+                        label: t('dupes.findMine'),
+                        run: () => {
+                          const mine = copyOf(choice.tr.file)
+                          if (mine) window.setTimeout(() => locate(mine), 180)
+                        },
+                      },
+                    ]
+                  : []),
+                { emoji: '✅', tint: 'mint', label: t('inbox.acceptOne'), run: () => void onAcceptOne(choice.tr) },
+                { emoji: '✕', tint: 'red', label: t('inbox.declineOne'), danger: true, run: () => void onDeclineOne(choice.tr) },
+              ]
+            : []
+        }
+        hint={
+          copyOf(choice?.tr.file)
+            ? `🔁 ${t('dupes.youHaveIt')}`
+            : `📍 ${t('inbox.locateAfter')}`
+        }
+      />
+
     </div>
   )
 }

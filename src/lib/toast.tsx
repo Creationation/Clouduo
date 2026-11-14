@@ -7,82 +7,80 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { logger } from './log'
 
 export type ToastKind = 'info' | 'success' | 'warning' | 'error'
+
+export interface ToastAction {
+  label: string
+  run: () => void
+}
 
 interface Toast {
   id: number
   kind: ToastKind
   message: string
+  action?: ToastAction
 }
 
 interface ToastApi {
-  show: (message: string, kind?: ToastKind, ms?: number) => void
+  show: (message: string, kind?: ToastKind, ms?: number, action?: ToastAction) => void
 }
 
 const ToastContext = createContext<ToastApi>({ show: () => {} })
 
 const DEFAULT_MS = 5000
-const MAX_VISIBLE = 3
+const MAX_VISIBLE = 2
 
 /**
- * Canal pour signaler une erreur depuis du code hors React (gestionnaires
- * globaux, modules utilitaires). Sans lui, une panne survenue en dehors d'un
- * composant resterait totalement muette.
+ * Canal pour signaler une erreur depuis du code hors React. Elle va au
+ * journal, pas à l'écran.
  */
 const CHANNEL = 'clouduo:toast'
 export function reportError(message: string) {
   window.dispatchEvent(new CustomEvent(CHANNEL, { detail: message }))
 }
 
+/**
+ * Bandeaux d'information.
+ *
+ * Ils sont réservés à ce que la personne doit savoir MAINTENANT (un envoi
+ * abandonné, une action réussie). Tout le reste, erreurs JavaScript, promesses
+ * rejetées, requêtes lentes, va au journal (écran /logs). Avant, chaque
+ * erreur technique devenait un bandeau rouge : pendant un lot de photos,
+ * l'écran s'en couvrait alors que l'envoi, lui, se passait souvent bien.
+ */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const nextId = useRef(1)
+  const lastError = useRef(0)
 
   const show = useCallback(
-    (message: string, kind: ToastKind = 'info', ms = DEFAULT_MS) => {
+    (message: string, kind: ToastKind = 'info', ms = DEFAULT_MS, action?: ToastAction) => {
+      logger.debug('ui', `bandeau ${kind}: ${message}`)
+      // Pas plus d'un bandeau d'erreur toutes les 4 s : le reste est au journal.
+      if (kind === 'error') {
+        const now = Date.now()
+        if (now - lastError.current < 4000) return
+        lastError.current = now
+      }
       const id = nextId.current++
       setToasts((prev) => {
-        // Un message identique déjà affiché n'est pas empilé: pendant un lot
-        // d'envois, la même erreur peut se répéter des dizaines de fois.
         if (prev.some((t) => t.message === message)) return prev
-        return [...prev, { id, kind, message }].slice(-MAX_VISIBLE)
+        return [...prev, { id, kind, message, action }].slice(-MAX_VISIBLE)
       })
-      window.setTimeout(
-        () => setToasts((prev) => prev.filter((t) => t.id !== id)),
-        ms,
-      )
+      window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), ms)
     },
     [],
   )
 
-  /**
-   * Filet de dernier recours. Une promesse rejetée sans catch ou une erreur
-   * JavaScript ne casse pas forcément l'affichage, mais laisse l'app dans un
-   * état incohérent SANS que l'utilisateur en sache rien: bouton qui ne
-   * répond pas, liste qui ne se charge jamais. On les remonte toutes.
-   */
   useEffect(() => {
-    const onCustom = (e: Event) => show((e as CustomEvent<string>).detail, 'error')
-    const onRejection = (e: PromiseRejectionEvent) => {
-      const r = e.reason
-      const msg = r instanceof Error ? r.message : String(r ?? 'erreur inconnue')
-      console.error('Promesse rejetée sans traitement:', r)
-      show(msg, 'error')
-    }
-    const onError = (e: ErrorEvent) => {
-      console.error('Erreur JavaScript:', e.error ?? e.message)
-      show(e.message || 'erreur inattendue', 'error')
-    }
+    const onCustom = (e: Event) => logger.error('app', (e as CustomEvent<string>).detail)
     window.addEventListener(CHANNEL, onCustom)
-    window.addEventListener('unhandledrejection', onRejection)
-    window.addEventListener('error', onError)
-    return () => {
-      window.removeEventListener(CHANNEL, onCustom)
-      window.removeEventListener('unhandledrejection', onRejection)
-      window.removeEventListener('error', onError)
-    }
-  }, [show])
+    return () => window.removeEventListener(CHANNEL, onCustom)
+  }, [])
+
+  const close = (id: number) => setToasts((prev) => prev.filter((x) => x.id !== id))
 
   return (
     <ToastContext.Provider value={{ show }}>
@@ -93,21 +91,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className={`page-in glass glass-menu pointer-events-auto w-full max-w-sm rounded-2xl px-4 py-3 text-sm shadow-lg ${
-              t.kind === 'error'
-                ? 'text-[var(--color-danger)]'
-                : t.kind === 'success'
-                  ? 'text-[var(--color-success)]'
-                  : t.kind === 'warning'
-                    ? 'text-[var(--color-warning)]'
-                    : 'text-[var(--color-text)]'
-            }`}
-            onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+            className={`toast toast-${t.kind} pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold`}
+            onClick={() => close(t.id)}
           >
-            {t.kind === 'error' && '⚠ '}
-            {t.kind === 'success' && '✓ '}
-            {t.kind === 'warning' && '⚠ '}
-            {t.message}
+            <span className="toast-dot" aria-hidden />
+            <span className="min-w-0 flex-1">{t.message}</span>
+            {t.action && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  close(t.id)
+                  t.action!.run()
+                }}
+                className="shrink-0 rounded-full bg-[var(--color-accent)] px-3 py-1 text-xs font-bold text-white"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>

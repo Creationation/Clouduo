@@ -37,19 +37,18 @@ function Sheet({
   return (
     <Portal>
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--scrim)] backdrop-blur-[2px]"
       {...backdrop}
     >
       <div
-        className="glass glass-menu safe-bottom w-full max-w-md rounded-t-3xl p-2"
+        className="glass glass-menu sheet safe-bottom page-in w-full max-w-md px-3 pb-3"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="grabber" />
         {title && (
-          <p className="truncate px-3 py-2 text-center text-xs text-[var(--color-muted)]">
-            {title}
-          </p>
+          <p className="truncate px-3 pb-3 pt-1 text-center text-sm font-bold">{title}</p>
         )}
-        <div className="flex flex-col">{children}</div>
+        <div className="list-group flex flex-col">{children}</div>
       </div>
     </div>
     </Portal>
@@ -68,9 +67,7 @@ export function SheetButton({
   return (
     <button
       onClick={onClick}
-      className={`rounded-xl px-4 py-3 text-left text-sm active:bg-[var(--color-surface-2)] ${
-        danger ? 'text-[var(--color-danger)]' : ''
-      }`}
+      className={`list-row ${danger ? 'text-[var(--color-danger)]' : ''}`}
     >
       {children}
     </button>

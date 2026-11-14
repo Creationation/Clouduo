@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, NavLink } from 'react-router-dom'
+import { useNavigate, NavLink, useLocation } from 'react-router-dom'
+import { folderPath, type LocateTarget } from '../lib/locate'
+import { recipientHas } from '../lib/dupes'
 import type { FileRow, FileKind, Folder, Scope } from '../lib/types'
 import {
   listFiles,
@@ -22,17 +24,9 @@ import BottomSheet, { SheetButton } from './BottomSheet'
 import FileEditDialog from './FileEditDialog'
 import MoveDialog from './MoveDialog'
 import TextPromptDialog from './TextPromptDialog'
-import {
-  IconFolder,
-  IconChevron,
-  IconDoc,
-  IconCheck,
-  IconMove,
-  IconSend,
-  IconShared,
-  IconTrash,
-} from './icons'
+import { IconChevron, IconCheck, IconDots } from './icons'
 import { Button, EmptyState, Spinner, formatBytes } from './ui'
+import PageHeader, { EmojiTile } from './PageHeader'
 
 // media = galerie photos/vidéos, documents = tout le reste (kind 'other').
 export type BrowserMode = 'media' | 'documents'
@@ -125,6 +119,35 @@ export default function FilesBrowser({
   const [newFolder, setNewFolder] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
+  // --- Retrouver un fichier (venu d'Envois, Reçus ou Tâches) -------------
+  // La cible arrive dans l'état de navigation. On ouvre son dossier, on
+  // attend le chargement, on fait défiler en douceur, puis la vignette
+  // s'illumine jusqu'à ce qu'on la touche.
+  const location = useLocation()
+  const pendingLocate = useRef<LocateTarget | null>(null)
+  const [glow, setGlow] = useState<{ id: string; leaving: boolean } | null>(null)
+  useEffect(() => {
+    const target = (location.state as { locate?: LocateTarget } | null)?.locate
+    if (!target) return
+    // L'état est consommé : un retour arrière ne relance pas la recherche.
+    nav(location.pathname, { replace: true, state: null })
+    pendingLocate.current = target
+    setGlow(null)
+    setKind('all')
+    void folderPath(target.folderId).then((chain) =>
+      setCrumbs([{ id: null, name: '' }, ...chain]),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+
+  // Toucher le fichier illuminé éteint la lumière, en fondu.
+  const releaseGlow = (id: string): boolean => {
+    if (!glow || glow.id !== id || glow.leaving) return false
+    setGlow({ id, leaving: true })
+    window.setTimeout(() => setGlow((g) => (g?.id === id ? null : g)), 450)
+    return true
+  }
+
   // Taille des vignettes: liée à l'APPAREIL, comme le thème. On ne veut pas
   // la même densité sur un téléphone et sur un écran de bureau.
   const [size, setSize] = useState<TileSize>(
@@ -140,6 +163,15 @@ export default function FilesBrowser({
   // qui faisait « vieux gestionnaire de fichiers ». Un appui long les rappelle.
   const [picking, setPicking] = useState(false)
   const selecting = picking || selection.size > 0
+  // Dès qu'on décoche la dernière photo, le mode sélection se referme et les
+  // pastilles disparaissent, jusqu'au prochain appui long. On ne réagit qu'au
+  // passage de « quelque chose » à « rien » : le bouton Sélectionner, qui
+  // ouvre le mode sans rien cocher, ne doit pas se refermer aussitôt.
+  const prevCount = useRef(selection.size)
+  useEffect(() => {
+    if (prevCount.current > 0 && selection.size === 0) setPicking(false)
+    prevCount.current = selection.size
+  }, [selection.size])
   // Appui long. Deux details qui l'empechaient de marcher sur un vrai doigt:
   //  - le moindre mouvement annulait l'appui, or un doigt bouge toujours de
   //    quelques pixels. On tolere donc une marge avant d'abandonner;
@@ -166,9 +198,9 @@ export default function FilesBrowser({
         pressed.current = true
         setPicking(true)
         if (!selection.has(f.id)) toggle(f.id)
-        // Selectionner ET proposer quoi en faire: sans le menu, l'appui long
-        // ne menait nulle part.
-        setSheet(f)
+        // Selectionner, et c'est tout : la barre de selection propose deja
+        // les actions. Ouvrir en plus le menu empilait deux fenetres.
+        navigator.vibrate?.(12)
       }, 450)
     },
     onPointerUp: cancelPress,
@@ -244,6 +276,31 @@ export default function FilesBrowser({
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    const target = pendingLocate.current
+    if (!target || loading) return
+    if ((target.folderId ?? null) !== (folderId ?? null)) return
+    // Le filtre Photos/Vidéos repasse sur Tout : on attend la liste complète.
+    if (!isDocs && kind !== 'all') return
+    if (!files.some((f) => f.id === target.id)) {
+      // Pas (encore) dans la liste chargée : soit le dossier vient de
+      // changer et la liste suit, soit le fichier n'est plus là.
+      if (!loading) {
+        pendingLocate.current = null
+        toast(t('locate.notHere'), 'info')
+      }
+      return
+    }
+    pendingLocate.current = null
+    // On laisse la page finir d'entrer (animation) avant de défiler.
+    window.setTimeout(() => {
+      const el = document.querySelector(`[data-file-id="${target.id}"]`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      window.setTimeout(() => setGlow({ id: target.id, leaving: false }), 350)
+    }, 320)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, files, folderId, kind])
 
   // Une sélection n'a plus de sens après un changement de dossier ou de tri.
   useEffect(() => {
@@ -348,7 +405,7 @@ export default function FilesBrowser({
       await copyFile(f.id, 'personal', null)
     },
     send: async (f: FileRow) => {
-      if (other) await createTransfer(f.id, other.id)
+      await sendFiles([f])
     },
     remove: async (f: FileRow) => {
       await trashFile(f.id)
@@ -357,12 +414,37 @@ export default function FilesBrowser({
   }
 
   // --- Actions sur la sélection ---
+  // Envoi à l'autre : ce qu'il a déjà (même contenu, perso ou Commun) n'est
+  // pas renvoyé, et on le dit. Tout part dans UN envoi (un seul lot côté
+  // Reçus), et un fichier déjà en attente chez lui n'est pas une erreur.
+  const sendFiles = async (list: FileRow[]): Promise<boolean> => {
+    if (!other || !list.length) return false
+    const has = await recipientHas(other.id, list.map((f) => f.content_hash))
+    const fresh = list.filter((f) => !f.content_hash || !has.has(f.content_hash))
+    const skipped = list.length - fresh.length
+    const batch = crypto.randomUUID()
+    let sent = 0
+    for (const f of fresh) {
+      try {
+        await createTransfer(f.id, other.id, undefined, batch)
+        sent++
+      } catch (e) {
+        if ((e as { code?: string }).code === '23505') sent++
+        else throw e
+      }
+    }
+    const parts: string[] = []
+    if (sent) parts.push(`💌 ${sent} ${t('select.sent')}`)
+    if (skipped) parts.push(`🔁 ${skipped} ${t('dupes.alreadyThere')} ${other.display_name}`)
+    toast(parts.join(' · '), skipped && !sent ? 'info' : 'success', 6000)
+    return true
+  }
+
   const sendSelection = async () => {
     if (!other) return
     setSending(true)
     try {
-      for (const id of selection) await createTransfer(id, other.id)
-      toast(`${selection.size} · ${t('select.sent')}`, 'success')
+      await sendFiles(files.filter((f) => selection.has(f.id)))
       setSelection(new Set())
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
@@ -407,136 +489,121 @@ export default function FilesBrowser({
 
   return (
     <div className="safe-top mx-auto max-w-3xl p-4">
-      {/* Fil d'Ariane. Un vrai bouton retour apparaît dès qu'on est dans un
-          dossier: les chevrons du fil ne se lisent pas comme un retour, et
-          sur téléphone il n'y a pas de bouton précédent du navigateur. */}
-      <div className="mb-2 flex flex-wrap items-center gap-1 text-sm">
-        {crumbs.length > 1 && (
-          <button
-            onClick={() => goCrumb(crumbs.length - 2)}
-            aria-label={t('action.back')}
-            title={t('action.back')}
-            className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-surface-2)] transition active:scale-95"
-          >
-            <IconChevron size={16} />
-          </button>
-        )}
-        <h1 className="font-semibold">{title}</h1>
-        {crumbs.slice(1).map((c, i) => (
-          <span key={c.id} className="flex items-center gap-1 text-[var(--color-muted)]">
-            <IconChevron className="rotate-180" size={14} />
-            <button className="max-w-[9rem] truncate" onClick={() => goCrumb(i + 1)}>
-              {c.name}
-            </button>
-          </span>
-        ))}
-      </div>
-
-      {/* Le Commun gère ses deux onglets lui-même (absent du burger). */}
-      {scope === 'shared' && (
-        <div className="mb-3 inline-flex rounded-xl bg-[var(--color-surface)] p-1 text-xs">
-          {[
-            { to: '/shared', label: t('shared.media') },
-            { to: '/shared/docs', label: t('nav.docs') },
-          ].map((tab) => (
-            <NavLink
-              key={tab.to}
-              to={tab.to}
-              end
-              className={({ isActive }) =>
-                `rounded-lg px-4 py-2 transition ${
-                  isActive
-                    ? 'glass-accent'
-                    : 'text-[var(--color-muted)]'
-                }`
-              }
+      <PageHeader
+        emoji={isDocs ? '📄' : scope === 'shared' ? '🤝' : '🖼️'}
+        tint={isDocs ? 'peach' : scope === 'shared' ? 'pink' : 'blue'}
+        title={crumbs.length > 1 ? crumbs[crumbs.length - 1].name : title}
+        sub={
+          crumbs.length > 1
+            ? crumbs.slice(0, -1).map((c) => c.name).join(' › ')
+            : !loading && files.length > 0
+              ? `${files.length} ${isDocs ? t('common.files') : t('gallery.items')}`
+              : undefined
+        }
+        left={
+          crumbs.length > 1 ? (
+            <button
+              onClick={() => goCrumb(crumbs.length - 2)}
+              aria-label={t('action.back')}
+              title={t('action.back')}
+              className="icon-btn mb-1.5"
             >
+              <IconChevron size={18} />
+            </button>
+          ) : undefined
+        }
+        right={
+          <>
+            {files.length > 0 && (
+              <button
+                onClick={() => {
+                  if (selecting) {
+                    setSelection(new Set())
+                    setPicking(false)
+                  } else setPicking(true)
+                }}
+                className={`pill ${selecting ? 'pill-on' : ''}`}
+              >
+                {selecting ? t('select.done') : t('select.start')}
+              </button>
+            )}
+            {isDocs && (
+              <button
+                onClick={() => setAsc((v) => !v)}
+                className="icon-btn"
+                title={asc ? t('sort.oldest') : t('sort.newest')}
+                aria-label={asc ? t('sort.oldest') : t('sort.newest')}
+              >
+                <span className={`inline-block text-sm font-bold transition ${asc ? 'rotate-180' : ''}`}>↓</span>
+              </button>
+            )}
+            <button
+              onClick={() => setNewFolder(true)}
+              aria-label={t('action.newFolder')}
+              title={t('action.newFolder')}
+              className="icon-btn"
+            >
+              <span className="text-[1.05rem]">📁</span>
+            </button>
+          </>
+        }
+      />
+
+      {/* Le Commun gère ses deux onglets lui-même. */}
+      {scope === 'shared' && (
+        <div className="seg mb-3">
+          {[
+            { to: '/shared', label: `🖼️ ${t('shared.media')}` },
+            { to: '/shared/docs', label: `📄 ${t('nav.docs')}` },
+          ].map((tab) => (
+            <NavLink key={tab.to} to={tab.to} end>
               {tab.label}
             </NavLink>
           ))}
         </div>
       )}
 
-      {/* Filtres, tri, nouveau dossier */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {!isDocs && (
-            <div className="inline-flex shrink-0 rounded-full bg-[var(--color-surface)] p-1 text-xs">
-              {(['all', 'photo', 'video'] as KindFilter[]).map((k) => (
-                <button
-                  key={k}
-                  onClick={() => setKind(k)}
-                  className={`whitespace-nowrap rounded-full px-3 py-1.5 ${
-                    kind === k
-                      ? 'glass-accent'
-                      : 'text-[var(--color-muted)]'
-                  }`}
-                >
-                  {k === 'all'
-                    ? t('gallery.all')
-                    : k === 'photo'
-                      ? t('gallery.photos')
-                      : t('gallery.videos')}
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            onClick={() => setAsc((v) => !v)}
-            className="shrink-0 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
-          >
-            {asc ? t('sort.oldest') : t('sort.newest')}
-          </button>
-          {files.length > 0 && (
-            <button
-              onClick={() => {
-                if (selecting) {
-                  setSelection(new Set())
-                  setPicking(false)
-                } else setPicking(true)
-              }}
-              className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs ${
-                selecting ? 'glass-accent' : 'bg-[var(--color-surface-2)]'
-              }`}
-            >
-              {selecting ? t('select.done') : t('select.start')}
-            </button>
-          )}
-          {selecting && files.length > 0 && (
-            <button
-              onClick={toggleAll}
-              className="shrink-0 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
-            >
-              {allSelected ? t('select.none') : t('select.all')}
-            </button>
-          )}
-          {!isDocs && (
-            // Densité de la grille, du contact-sheet à la grande vignette.
-            <div
-              title={t('view.size')}
-              className="inline-flex shrink-0 rounded-full bg-[var(--color-surface)] p-1 text-[11px]"
-            >
-              {SIZES.map((s) => (
-                <button
-                  key={s.key}
-                  onClick={() => chooseSize(s.key)}
-                  aria-label={`${t('view.size')} ${s.label}`}
-                  className={`rounded-full px-2.5 py-1 ${
-                    size === s.key ? 'glass-accent' : 'text-[var(--color-muted)]'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* Filtres : le segment prend la largeur, tri et taille en boutons ronds */}
+      <div className={`mb-5 flex items-center gap-2 ${isDocs ? 'hidden' : ''}`}>
+        {!isDocs && (
+          <div className="seg flex-1">
+            {(['all', 'photo', 'video'] as KindFilter[]).map((k) => (
+              <button
+                key={k}
+                onClick={() => setKind(k)}
+                className={`flex-1 ${kind === k ? 'seg-on' : ''}`}
+              >
+                {k === 'all'
+                  ? t('gallery.all')
+                  : k === 'photo'
+                    ? t('gallery.photos')
+                    : t('gallery.videos')}
+              </button>
+            ))}
+          </div>
+        )}
+        {isDocs && <div className="flex-1" />}
         <button
-          onClick={() => setNewFolder(true)}
-          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
+          onClick={() => setAsc((v) => !v)}
+          className="icon-btn"
+          title={asc ? t('sort.oldest') : t('sort.newest')}
+          aria-label={asc ? t('sort.oldest') : t('sort.newest')}
         >
-          <IconFolder size={14} /> {t('action.newFolder')}
+          <span className={`inline-block text-sm font-bold transition ${asc ? 'rotate-180' : ''}`}>↓</span>
         </button>
+        {!isDocs && (
+          <button
+            onClick={() => {
+              const i = SIZES.findIndex((x) => x.key === size)
+              chooseSize(SIZES[(i + 1) % SIZES.length].key)
+            }}
+            className="icon-btn text-[0.7rem] font-extrabold"
+            title={t('view.size')}
+            aria-label={t('view.size')}
+          >
+            {SIZES.find((x) => x.key === size)?.label}
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -554,7 +621,7 @@ export default function FilesBrowser({
           </Button>
         </div>
       ) : folders.length === 0 && files.length === 0 ? (
-        <EmptyState>
+        <EmptyState emoji={isDocs ? '📄' : scope === 'shared' ? '🤝' : '🖼️'}>
           {isDocs
             ? t('docs.empty')
             : scope === 'shared'
@@ -565,48 +632,62 @@ export default function FilesBrowser({
         <>
           {/* Dossiers */}
           {folders.length > 0 && (
-            <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {folders.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => openFolder(f)}
-                  className="glass-soft flex items-center gap-2 rounded-xl p-3 text-left text-sm"
-                >
-                  <IconFolder size={20} className="text-[var(--color-accent)]" />
-                  <span className="truncate">{f.name}</span>
-                </button>
-              ))}
+            <div className="mb-7">
+              <p className="mb-2.5 px-0.5 text-[1.05rem] font-bold tracking-tight">
+                {isDocs ? t('gallery.folders') : t('gallery.albums')}
+              </p>
+              <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
+                {folders.map((f, i) => (
+                  <button
+                    key={f.id}
+                    onClick={() => openFolder(f)}
+                    className="w-[7.5rem] shrink-0 text-left transition active:scale-[0.97]"
+                  >
+                    <span
+                      className={`album-cover ${['tint-blue', 'tint-pink', 'tint-mint', 'tint-peach', 'tint-violet', 'tint-yellow'][i % 6]}`}
+                    >
+                      📁
+                    </span>
+                    <span className="mt-1.5 block truncate text-sm font-semibold">{f.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {/* Fichiers groupés par mois */}
           {groups.map((g) => (
-            <section key={g.key} className="mb-5">
+            <section key={g.key} className="mb-7">
               {/* L'en-tête du jour est cliquable: un geste pour toute la
                   journée, ce qui évite de cocher trente photos une à une. */}
               <button
                 onClick={() => toggleDay(g.files)}
-                className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)] transition hover:text-[var(--color-text)]"
+                className="mb-2.5 flex items-center gap-2 px-0.5 text-[1.05rem] font-bold tracking-tight transition"
               >
-                <span
-                  className={`flex h-4 w-4 items-center justify-center rounded-full border-2 transition ${
-                    g.files.every((f) => selection.has(f.id))
-                      ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
-                      : 'border-[var(--color-border)] text-transparent'
-                  }`}
-                >
-                  <IconCheck size={10} />
-                </span>
-                {g.label}
-                <span className="font-normal normal-case opacity-70">
-                  ({g.files.length})
+                {selecting && (
+                  <span
+                    className={`sel-dot sel-dot-sm ${
+                      g.files.every((f) => selection.has(f.id)) ? 'on' : 'off-light'
+                    }`}
+                  >
+                    <IconCheck size={11} />
+                  </span>
+                )}
+                <span className="capitalize-first">{g.label}</span>
+                <span className="text-sm font-medium text-[var(--color-muted)]">
+                  {g.files.length}
                 </span>
               </button>
 
               {isDocs ? (
                 <div className="flex flex-col gap-1.5">
                   {g.files.map((f) => (
-                    <div key={f.id} {...pressProps(f)}>
+                    <div
+                      key={f.id}
+                      data-file-id={f.id}
+                      className={glow?.id === f.id ? (glow.leaving ? 'locate-glow leaving' : 'locate-glow') : ''}
+                      {...pressProps(f)}
+                    >
                       <DocRow
                         file={f}
                         locale={locale}
@@ -614,6 +695,7 @@ export default function FilesBrowser({
                         onToggle={() => toggle(f.id)}
                         onOpen={() => {
                           if (afterPress()) return
+                          if (releaseGlow(f.id)) return
                           if (selecting) toggle(f.id)
                           else openFile(f)
                         }}
@@ -627,7 +709,8 @@ export default function FilesBrowser({
                   {g.files.map((f) => (
                     <div
                       key={f.id}
-                      className="relative"
+                      data-file-id={f.id}
+                      className={`relative ${glow?.id === f.id ? (glow.leaving ? 'locate-glow leaving' : 'locate-glow') : ''}`}
                       // Appui long: on entre en sélection avec cet élément
                       // déjà coché, comme dans une galerie de téléphone. Le
                       // minuteur est annulé dès que le doigt bouge, sinon un
@@ -639,29 +722,31 @@ export default function FilesBrowser({
                         thumbUrl={f.thumb_key ? thumbs[f.thumb_key] : undefined}
                         onClick={() => {
                           if (afterPress()) return
+                          if (releaseGlow(f.id)) return
                           if (selecting) toggle(f.id)
                           else openFile(f)
                         }}
                       />
-                      {/* Une tuile nue tant qu'on ne sélectionne pas. */}
+                      {/* Sélectionnée : voile léger + liseré, comme Photos. */}
+                      {selection.has(f.id) && <span className="tile-selected" />}
                       {selecting && (
-                        <>
-                          <SelectDot
-                            selected={selection.has(f.id)}
-                            onClick={() => toggle(f.id)}
-                          />
-                          <button
-                            onClick={() => setSheet(f)}
-                            className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm"
-                            aria-label="actions"
-                          >
-                            ⋯
-                          </button>
-                        </>
+                        <SelectDot
+                          selected={selection.has(f.id)}
+                          onClick={() => toggle(f.id)}
+                        />
                       )}
-                      {selection.has(f.id) && (
-                        <span className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-[var(--color-accent)]" />
-                      )}
+                      {/* Les actions de la photo, toujours accessibles. */}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSheet(f)
+                        }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="more-dot"
+                        aria-label="actions"
+                      >
+                        <IconDots size={16} />
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -671,66 +756,61 @@ export default function FilesBrowser({
         </>
       )}
 
-      {/* Barre d'actions: apparaît dès qu'un fichier est sélectionné */}
-      {selection.size > 0 && (
-        <div className="sticky bottom-2 z-30 mt-4">
-          {/* Cinq actions ne tiennent pas sur une ligne de téléphone: la barre
-              passe donc à la ligne au lieu de déborder, le compteur a sa
-              propre ligne, et chaque libellé est insécable pour qu'aucun
-              bouton ne se coupe en deux. */}
-          <div className="glass glass-menu mx-auto max-w-md rounded-2xl p-2">
-            <div className="mb-1.5 px-1 text-[11px] text-[var(--color-muted)]">
-              {selection.size} {t('select.count')}
+      {/* Barre de sélection : une seule, flottante, au-dessus des onglets.
+          Masquée pendant qu'une fenêtre d'actions est ouverte : jamais deux
+          panneaux l'un sur l'autre. */}
+      {selection.size > 0 && !sheet && !sharing && !moving && (
+        <div className="sticky bottom-24 z-30 mt-4 md:bottom-4">
+          <div className="sel-bar mx-auto max-w-lg">
+            <div className="flex items-center gap-2 px-1 pb-2.5">
+              <span className="sel-count">{selection.size}</span>
+              <span className="flex-1 text-sm font-bold">{t('select.count')}</span>
+              <button onClick={toggleAll} className="whitespace-nowrap text-sm font-semibold text-[var(--color-accent)]">
+                {allSelected ? t('select.none') : t('select.all')}
+              </button>
+              <button
+                onClick={() => {
+                  setSelection(new Set())
+                  setPicking(false)
+                }}
+                aria-label={t('select.none')}
+                className="icon-btn ml-1 h-8 w-8 text-xs"
+              >
+                ✕
+              </button>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <div className="flex items-stretch justify-around gap-1">
               {other && (
                 <button
                   onClick={sendSelection}
                   disabled={sending}
-                  className="glass-accent flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+                  className="sel-action"
                   title={`${t('action.send')} ${other.display_name}`}
                 >
-                  {sending ? <Spinner className="h-3.5 w-3.5" /> : <IconSend size={14} />}
-                  {other.display_name}
+                  <span className="emoji-tile tint-pink">{sending ? <Spinner className="h-4 w-4" /> : '💌'}</span>
+                  <span className="truncate">{other.display_name}</span>
                 </button>
               )}
-              {/* Le Commun: déplacer (la ligne quitte le perso) ou copier
-                  (l'original reste). Deux intentions différentes, on laisse
-                  le choix au lieu d'en imposer une. */}
               {scope === 'personal' && (
-                <button
-                  onClick={() => setSharing(true)}
-                  className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
-                >
-                  <IconShared size={14} /> {t('shared.title')}
+                <button onClick={() => setSharing(true)} className="sel-action">
+                  <span className="emoji-tile tint-violet">🤝</span>
+                  <span>{t('shared.title')}</span>
                 </button>
               )}
-              <button
-                onClick={saveSelection}
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
-              >
-                ⬇ {t('action.download')}
-                {exporting > 0 ? ` (${exporting})` : ''}
+              <button onClick={saveSelection} className="sel-action">
+                <span className="emoji-tile tint-blue">📲</span>
+                <span>
+                  {t('action.save')}
+                  {exporting > 0 ? ` (${exporting})` : ''}
+                </span>
               </button>
-              <button
-                onClick={() => setMoving(true)}
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs"
-              >
-                <IconMove size={14} /> {t('action.move')}
+              <button onClick={() => setMoving(true)} className="sel-action">
+                <span className="emoji-tile tint-yellow">📁</span>
+                <span>{t('action.move')}</span>
               </button>
-              <button
-                onClick={trashSelection}
-                disabled={sending}
-                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--color-surface-2)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
-              >
-                <IconTrash size={14} /> {t('action.delete')}
-              </button>
-              <button
-                onClick={() => setSelection(new Set())}
-                aria-label={t('select.none')}
-                className="shrink-0 rounded-full px-2.5 py-1.5 text-xs text-[var(--color-muted)]"
-              >
-                ✕
+              <button onClick={trashSelection} disabled={sending} className="sel-action text-[var(--color-danger)]">
+                <span className="emoji-tile tint-red">🗑️</span>
+                <span>{t('action.delete')}</span>
               </button>
             </div>
           </div>
@@ -742,27 +822,27 @@ export default function FilesBrowser({
         {sheet && (
           <>
             <SheetButton onClick={() => run(act.download, sheet, setSheet)}>
-              ⬇ {t('action.download')}
+              <EmojiTile emoji="📲" tint="blue" /> {t('action.download')}
             </SheetButton>
             {other && (
               <SheetButton onClick={() => run(act.send, sheet, setSheet)}>
-                ➤ {t('action.send')} {other.display_name}
+                <EmojiTile emoji="💌" tint="pink" /> {t('action.send')} {other.display_name}
               </SheetButton>
             )}
             {scope === 'personal' ? (
               <SheetButton onClick={() => run(act.toShared, sheet, setSheet)}>
-                ☁ {t('action.moveToShared')}
+                <EmojiTile emoji="🤝" tint="violet" /> {t('action.moveToShared')}
               </SheetButton>
             ) : (
               <SheetButton onClick={() => run(act.recover, sheet, setSheet)}>
-                ↙ {t('action.recover')}
+                <EmojiTile emoji="↩️" tint="mint" /> {t('action.recover')}
               </SheetButton>
             )}
             <SheetButton onClick={() => run(act.edit, sheet, setSheet)}>
-              ✎ {t('action.edit')}
+              <EmojiTile emoji="✏️" tint="yellow" /> {t('action.edit')}
             </SheetButton>
             <SheetButton danger onClick={() => run(act.remove, sheet, setSheet)}>
-              🗑 {t('action.delete')}
+              <EmojiTile emoji="🗑️" tint="red" /> {t('action.delete')}
             </SheetButton>
           </>
         )}
@@ -783,10 +863,10 @@ export default function FilesBrowser({
         title={`${selection.size} ${t('select.count')}`}
       >
         <SheetButton onClick={() => toShared('move')}>
-          ☁ {t('shared.moveHere')}
+          <EmojiTile emoji="🚚" tint="violet" /> {t('shared.moveHere')}
         </SheetButton>
         <SheetButton onClick={() => toShared('copy')}>
-          ⧉ {t('shared.copyHere')}
+          <EmojiTile emoji="📑" tint="blue" /> {t('shared.copyHere')}
         </SheetButton>
         <p className="px-4 pb-2 pt-1 text-xs text-[var(--color-muted)]">
           {t('shared.moveCopyHint')}
@@ -822,19 +902,21 @@ export default function FilesBrowser({
   )
 }
 
-// Pastille de sélection sur une tuile de galerie.
+// Pastille de sélection sur une tuile de galerie. Toujours au même endroit,
+// même taille cochée ou non : seul le remplissage change.
 function SelectDot({ selected, onClick }: { selected: boolean; onClick: () => void }) {
   return (
     <button
-      onClick={onClick}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
       aria-label="select"
-      className={`absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border-2 transition ${
-        selected
-          ? 'glass-accent border-transparent'
-          : 'border-white/80 bg-black/30 text-transparent'
-      }`}
+      aria-pressed={selected}
+      className={`sel-dot sel-dot-tile ${selected ? 'on' : ''}`}
     >
-      <IconCheck size={12} />
+      <IconCheck size={13} />
     </button>
   )
 }
@@ -859,33 +941,27 @@ function DocRow({
   const ext = file.name.slice(file.name.lastIndexOf('.') + 1).toUpperCase()
   return (
     <div
-      className={`flex items-center gap-3 rounded-xl border p-2.5 transition ${
-        selected
-          ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]/20'
-          : 'border-transparent bg-[var(--color-surface)]'
+      className={`glass flex items-center gap-3 rounded-2xl p-2.5 transition ${
+        selected ? 'outline-2 outline-[var(--color-accent)] [outline-style:solid]' : ''
       }`}
     >
       <button
         onClick={onToggle}
         aria-label="select"
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-          selected
-            ? 'glass-accent border-transparent'
-            : 'border-[var(--color-border)] text-transparent'
-        }`}
+        className={`sel-dot shrink-0 ${selected ? 'on' : 'off-light'}`}
       >
         <IconCheck size={12} />
       </button>
 
       <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <span className="relative shrink-0 text-[var(--color-muted)]">
-          <IconDoc size={26} />
-          <span className="absolute inset-x-0 bottom-1 text-center text-[7px] font-bold">
+        <span className="relative shrink-0">
+          <span className={`emoji-tile lg ${docTint(ext)}`}>{docEmoji(ext)}</span>
+          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-[var(--glass-menu-bg)] px-1 text-[8px] font-extrabold shadow-sm">
             {ext.slice(0, 4)}
           </span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm">{file.name}</span>
+          <span className="block truncate text-sm font-semibold">{file.name}</span>
           <span className="block text-xs text-[var(--color-muted)]">
             {d.toLocaleDateString(locale, {
               day: '2-digit',
@@ -898,15 +974,29 @@ function DocRow({
         </span>
       </button>
 
-      <button
-        onClick={onMore}
-        aria-label="actions"
-        className="shrink-0 px-2 text-[var(--color-muted)]"
-      >
-        ⋯
+      <button onClick={onMore} aria-label="actions" className="icon-btn h-8 w-8 text-[var(--color-muted)]">
+        <IconDots size={16} />
       </button>
     </div>
   )
+}
+
+// Emoji selon le type de document.
+function docEmoji(ext: string): string {
+  if (ext === 'PDF') return '📕'
+  if (['DOC', 'DOCX', 'ODT', 'TXT', 'RTF', 'MD'].includes(ext)) return '📝'
+  if (['XLS', 'XLSX', 'CSV', 'ODS'].includes(ext)) return '📊'
+  if (['PPT', 'PPTX', 'KEY', 'ODP'].includes(ext)) return '📽️'
+  if (['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(ext)) return '🗜️'
+  if (['MP3', 'WAV', 'M4A', 'AAC', 'OGG', 'FLAC'].includes(ext)) return '🎵'
+  if (['APK', 'EXE', 'MSI', 'DMG'].includes(ext)) return '📦'
+  return '📄'
+}
+function docTint(ext: string): string {
+  if (ext === 'PDF') return 'tint-red'
+  if (['XLS', 'XLSX', 'CSV', 'ODS'].includes(ext)) return 'tint-mint'
+  if (['DOC', 'DOCX', 'ODT', 'TXT', 'RTF', 'MD'].includes(ext)) return 'tint-blue'
+  return 'tint-peach'
 }
 
 // Exécute une action puis ferme la feuille.

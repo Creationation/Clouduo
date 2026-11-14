@@ -19,13 +19,12 @@ export function Button({
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const styles = {
     primary: 'glass-accent hover:brightness-110',
-    ghost:
-      'bg-[var(--color-surface-2)] text-[var(--color-text)] hover:bg-[var(--color-border)]',
+    ghost: 'pill justify-center',
     danger: 'glass-danger hover:brightness-110',
   }[variant]
   return (
     <button
-      className={`flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-sm font-medium transition disabled:opacity-50 ${styles} ${className}`}
+      className={`flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold transition active:scale-[0.97] disabled:opacity-50 ${styles} ${className}`}
       {...props}
     >
       {children}
@@ -40,10 +39,17 @@ export function formatBytes(n: number): string {
   return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
+export function EmptyState({
+  children,
+  emoji = '☁️',
+}: {
+  children: ReactNode
+  emoji?: string
+}) {
   return (
-    <div className="flex flex-1 items-center justify-center p-10 text-center text-sm text-[var(--color-muted)]">
-      {children}
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+      <span className="emoji-tile xl tint-blue">{emoji}</span>
+      <p className="max-w-xs text-[0.95rem] font-medium text-[var(--color-muted)]">{children}</p>
     </div>
   )
 }

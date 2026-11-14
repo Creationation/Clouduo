@@ -163,7 +163,24 @@ public class MediaSavePlugin extends Plugin {
                 if (out == null) throw new IOException("flux d'écriture indisponible");
                 byte[] buf = new byte[BUF];
                 int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                long total = conn.getContentLengthLong();
+                long loaded = 0;
+                long lastEmit = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    loaded += n;
+                    // Progression vers l'app (pourcentage, débit, temps restant),
+                    // au plus 4 fois par seconde.
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 250) {
+                        lastEmit = now;
+                        JSObject p = new JSObject();
+                        p.put("name", name);
+                        p.put("loaded", loaded);
+                        p.put("total", total);
+                        notifyListeners("progress", p);
+                    }
+                }
                 out.flush();
             }
 

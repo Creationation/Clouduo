@@ -141,3 +141,15 @@ export const IconMore = ({ className, size }: P) => (
     <circle cx="12" cy="19" r="1" fill="currentColor" />
   </svg>
 )
+export const IconPulse = ({ className, size }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />
+  </svg>
+)
+export const IconDots = ({ className, size }: P) => (
+  <svg width={size ?? 24} height={size ?? 24} viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <circle cx="5.5" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="18.5" cy="12" r="2" />
+  </svg>
+)

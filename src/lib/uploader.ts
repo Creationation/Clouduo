@@ -3,6 +3,8 @@ import { type QueueItem } from './db'
 import { fileHash } from './hash'
 import { extractMeta } from './media'
 import { makeThumbnail } from './thumbnail'
+import { logger, errInfo } from './log'
+import { recipientHas } from './dupes'
 
 const MULTIPART_THRESHOLD = 100 * 1024 * 1024 // 100 Mo
 const MIN_PART_SIZE = 16 * 1024 * 1024 // 16 Mo
@@ -11,6 +13,11 @@ const PART_CONCURRENCY = 4 // parts envoyées en parallèle (saturer la ligne)
 const SIGN_BATCH = 32 // parts signées par appel à l'Edge Function
 const MAX_ATTEMPTS = 4 // par part: coupure réseau ou URL expirée
 const PROGRESS_MS = 300 // throttle de la barre (chaque maj écrit en IndexedDB)
+// Une connexion mobile peut « pendre » : ni octet envoyé, ni erreur, jamais.
+// Sans garde, l'envoi restait figé pour toujours et, la file étant unique,
+// bloquait tous les envois ET enregistrements suivants. Passé ce délai sans
+// le moindre progrès, on coupe et on retente (classé comme coupure réseau).
+const STALL_MS = 60_000
 
 // R2 plafonne à 10 000 parts: sur un très gros fichier on agrandit la part
 // au lieu d'échouer. 16 Mo couvre 160 Go, 32 Mo 320 Go, etc.
@@ -34,19 +41,41 @@ function putWithProgress(
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
+    let stalled = false
+    let watchdog = 0
+    const arm = () => {
+      clearTimeout(watchdog)
+      watchdog = window.setTimeout(() => {
+        stalled = true
+        xhr.abort()
+      }, STALL_MS)
+    }
     xhr.open('PUT', url)
     xhr.setRequestHeader('Content-Type', contentType)
-    xhr.upload.onprogress = (e) => onProgress(e.loaded)
+    xhr.upload.onprogress = (e) => {
+      arm()
+      onProgress(e.loaded)
+    }
+    // Tout est parti : on attend la réponse du stockage, toujours sous garde.
+    xhr.upload.onload = arm
+    xhr.onloadend = () => clearTimeout(watchdog)
+    arm()
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         // ETag nécessaire pour finaliser un multipart (exposé via CORS R2).
         resolve((xhr.getResponseHeader('ETag') ?? '').replace(/"/g, ''))
       } else {
-        reject(new Error(`HTTP ${xhr.status} ${xhr.statusText}`))
+        const body = (xhr.responseText || '').slice(0, 200)
+        reject(new Error(`HTTP ${xhr.status} ${xhr.statusText} ${body}`.trim()))
       }
     }
-    xhr.onerror = () => reject(new Error('erreur réseau'))
-    xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'))
+    xhr.onerror = () => reject(new Error('erreur réseau (envoi vers le stockage)'))
+    xhr.onabort = () =>
+      reject(
+        stalled
+          ? new Error(`timeout réseau: aucun progrès depuis ${STALL_MS / 1000} s`)
+          : new DOMException('aborted', 'AbortError'),
+      )
     signal.addEventListener('abort', () => xhr.abort(), { once: true })
     xhr.send(body)
   })
@@ -75,9 +104,12 @@ export async function processItem(
   update: Update,
   signal: AbortSignal,
 ): Promise<void> {
-  const { data: auth } = await supabase.auth.getUser()
-  const userId = auth.user?.id
+  // getSession lit la session locale (et la rafraîchit si besoin) ; getUser
+  // faisait un aller-retour au serveur d'auth avant CHAQUE fichier.
+  const { data: auth } = await supabase.auth.getSession()
+  const userId = auth.session?.user.id
   if (!userId) throw new Error('non authentifié')
+  const tag = { file: item.name, size: item.size, id: item.id.slice(0, 8) }
 
   // Les octets vivent à part (voir db.ts). Une reprise dont le stockage a été
   // vidé par le système arrive ici sans fichier: on le dit clairement au lieu
@@ -88,9 +120,21 @@ export async function processItem(
   // 1) Préparation (une seule fois; ignorée si on reprend un upload en cours).
   if (!item.hash) {
     await update({ status: 'processing', progress: 0 })
+    const t0 = performance.now()
     const meta = await extractMeta(file)
+    const t1 = performance.now()
     const hash = await fileHash(file)
+    const t2 = performance.now()
     const thumbBlob = await makeThumbnail(file, meta.kind)
+    const t3 = performance.now()
+    logger.info('upload', 'préparation terminée', {
+      ...tag,
+      kind: meta.kind,
+      metaMs: Math.round(t1 - t0),
+      hashMs: Math.round(t2 - t1),
+      thumbMs: Math.round(t3 - t2),
+      thumb: !!thumbBlob,
+    })
     item.thumbBlob = thumbBlob ?? undefined
     await update({
       hash,
@@ -133,6 +177,7 @@ export async function processItem(
       if (item.sendToUserId) {
         await offerTransfer(fileId, userId, item)
       }
+      logger.info('upload', 'déjà dans le cloud, rien à envoyer', { ...tag, remote: true })
       await update({ status: 'dedup', progress: 1, fileId })
       return
     }
@@ -140,11 +185,19 @@ export async function processItem(
 
   const useMultipart = item.size > MULTIPART_THRESHOLD
 
+  const tUp = performance.now()
+  logger.info('upload', useMultipart ? 'envoi en plusieurs parts' : 'envoi', tag)
   if (!useMultipart) {
     await uploadSimple(item, file, update, signal)
   } else {
     await uploadMultipart(item, file, update, signal)
   }
+  const upMs = Math.round(performance.now() - tUp)
+  logger.info('upload', 'octets envoyés', {
+    ...tag,
+    ms: upMs,
+    debit: `${(item.size / 1e6 / Math.max(0.001, upMs / 1000)).toFixed(2)} Mo/s`,
+  })
 
   // 3) Insertion de la ligne files (référence l'objet original).
   //
@@ -193,6 +246,7 @@ export async function processItem(
     await offerTransfer(inserted.id, userId, item)
   }
 
+  logger.info('upload', 'terminé', { ...tag, remote: true })
   await update({ status: 'done', progress: 1, fileId: inserted?.id })
 }
 
@@ -205,6 +259,15 @@ export async function processItem(
  * déjà, et l'envoi doit continuer normalement.
  */
 async function offerTransfer(fileId: string, userId: string, item: QueueItem) {
+  // Le destinataire a déjà ce contenu : rien à proposer, on le note sur la
+  // ligne (« déjà chez Vesna ») au lieu de lui envoyer un doublon.
+  if (item.sendToUserId && item.hash) {
+    const has = await recipientHas(item.sendToUserId, [item.hash])
+    if (has.has(item.hash)) {
+      item.atRecipient = true
+      return
+    }
+  }
   const { error } = await supabase.from('transfers').insert({
     file_id: fileId,
     from_user: userId,
@@ -236,8 +299,9 @@ async function uploadThumb(
     'image/webp',
     () => {},
     signal,
-  ).catch(() => {
+  ).catch((e) => {
     /* miniature best-effort: si elle échoue, on affichera un placeholder */
+    logger.warn('upload', 'miniature non envoyée', { file: item.name, err: errInfo(e) })
   })
 }
 
@@ -276,8 +340,13 @@ async function uploadSimple(
       )
       return
     } catch (e) {
-      if (signal.aborted || attempt >= MAX_ATTEMPTS) throw e
-      await sleep(500 * attempt)
+      if (signal.aborted) throw e
+      logger.warn('upload', `tentative ${attempt}/${MAX_ATTEMPTS} échouée`, {
+        file: item.name,
+        err: errInfo(e),
+      })
+      if (attempt >= MAX_ATTEMPTS) throw e
+      await sleep(1000 * attempt)
     }
   }
 }
@@ -423,6 +492,12 @@ async function uploadMultipart(
           break
         } catch (e) {
           inflight.delete(n)
+          if (!signal.aborted) {
+            logger.warn('upload', `part ${n}/${totalParts} tentative ${attempt} échouée`, {
+              file: item.name,
+              err: errInfo(e),
+            })
+          }
           if (signal.aborted || attempt >= MAX_ATTEMPTS) {
             fatal = e
             throw e

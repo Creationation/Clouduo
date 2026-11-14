@@ -32,6 +32,11 @@ interface MediaSavePlugin {
     mime: string
     takenAt?: number
   }): Promise<{ uri: string; gallery: boolean }>
+  /** Progression du téléchargement (APK 2.0 et plus ; ignoré avant). */
+  addListener(
+    event: 'progress',
+    cb: (e: { name: string; loaded: number; total: number }) => void,
+  ): Promise<{ remove: () => Promise<void> }>
 }
 
 interface CapacitorGlobal {
@@ -109,10 +114,23 @@ export type SaveResult = 'gallery' | 'downloads' | 'browser'
  * Dans l'app, un échec est signalé comme tel: on ne bascule pas en douce vers
  * le navigateur, qui est précisément ce qu'on cherche à éviter.
  */
-export async function saveFile(file: Savable): Promise<SaveResult> {
+export async function saveFile(
+  file: Savable,
+  onProgress?: (loaded: number, total: number) => void,
+): Promise<SaveResult> {
   const p = plugin()
   if (p) {
     const url = await signOne(file.r2_key)
+    let sub: { remove: () => Promise<void> } | null = null
+    if (onProgress) {
+      try {
+        sub = await p.addListener('progress', (e) => {
+          if (e.name === file.name) onProgress(e.loaded, e.total)
+        })
+      } catch {
+        /* APK sans progression : pas grave */
+      }
+    }
     try {
       const res = await p.saveFromUrl({
         url,
@@ -124,6 +142,8 @@ export async function saveFile(file: Savable): Promise<SaveResult> {
     } catch (e) {
       if (missingPlugin(e)) throw new AppTooOldError()
       throw e
+    } finally {
+      void sub?.remove().catch(() => {})
     }
   }
   // Ordinateur: le téléchargement du navigateur est la seule voie.

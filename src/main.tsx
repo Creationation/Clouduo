@@ -2,7 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { startOrbs } from './lib/orbs'
+import { installGlobalCapture } from './lib/log'
+import { seedDemoTasks } from './lib/demo'
+
+// Avant tout le reste : une erreur au démarrage doit déjà finir au journal.
+installGlobalCapture()
+void seedDemoTasks()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -10,5 +15,3 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// Décor de fond, hors React (le markup vit dans index.html).
-startOrbs()

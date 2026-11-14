@@ -27,6 +27,9 @@ export interface QueueItem {
   file?: File
   name: string
   size: number
+  /** Date du fichier sur l'appareil : avec nom et taille, reconnaît le même
+   *  fichier resélectionné (anti-doublon, reprise d'un envoi interrompu). */
+  lastModified?: number
   mime: string
   kind: FileKind
   scope: Scope
@@ -58,6 +61,8 @@ export interface QueueItem {
   /** La ligne `files` obtenue (envoyée ou déjà présente): permet d'ouvrir
    *  le fichier depuis la file pour le retrouver. */
   fileId?: string
+  /** Envoi direct : le destinataire avait déjà ce fichier, rien n'a été proposé. */
+  atRecipient?: boolean
   createdAt: number
 }
 
@@ -90,6 +95,10 @@ export interface ExportItem {
   r2_key: string
   mime: string
   takenAt?: string | null
+  /** Taille dans le cloud (pour le pourcentage quand le serveur ne la dit pas). */
+  size?: number
+  /** 0..1, en mémoire seulement */
+  progress?: number
   status: ExportStatus
   /** Où le fichier a atterri, une fois fini. */
   where?: 'gallery' | 'downloads' | 'browser'

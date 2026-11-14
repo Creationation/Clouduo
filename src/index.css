@@ -1,143 +1,126 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
 
-/* Palette de base. Les valeurs réelles sont posées plus bas par thème:
-   le clair est le défaut, le sombre s'active via [data-theme='dark']. */
+/* ==========================================================================
+   BubuCloud | systeme de design « verre Apple »
+
+   Inspire d'iOS : fond aurore pastel (lavande, ciel, peche, menthe), verre
+   blanc depoli tres flou, grands titres extra-gras, controles segmentes,
+   listes groupees avec un emoji dans une tuile de couleur, barre d'onglets
+   flottante. Meme famille que BuBuTravel (Plus Jakarta Sans, glassmorphisme,
+   couleurs vives) mais plus sobre : la couleur vient des emojis et des
+   photos, pas des surfaces.
+   Clair par defaut, sombre via [data-theme='dark'].
+   ========================================================================== */
+
 @theme {
-  --color-bg: #eaeefb;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+
+  --color-bg: #eef0f8;
   --color-surface: rgba(255, 255, 255, 0.55);
-  --color-surface-2: rgba(255, 255, 255, 0.35);
-  --color-border: rgba(255, 255, 255, 0.55);
-  --color-text: #131c2b;
-  --color-muted: #5c6b82;
-  --color-accent: #3b6ef6;
-  --color-accent-soft: #c9d9ff;
-  --color-danger: #e0384a;
-  --color-warning: #b26a00;
-  --color-success: #129a5c;
+  --color-surface-2: rgba(255, 255, 255, 0.4);
+  --color-border: rgba(20, 24, 60, 0.08);
+  --color-text: #0f1222;
+  --color-muted: #6b7086;
+  --color-accent: #3a6df0;
+  --color-accent-soft: #dfe6ff;
+  --color-danger: #f0384f;
+  --color-warning: #e08a00;
+  --color-success: #1aa865;
 }
 
-/* --- Thème clair (défaut) --- */
+/* --- Clair : aurore pastel --- */
 :root {
   color-scheme: light;
-  --color-bg: #e7ecfb;
-  --color-surface: rgba(255, 255, 255, 0.28);
-  --color-surface-2: rgba(255, 255, 255, 0.18);
-  --color-border: rgba(255, 255, 255, 0.45);
-  --color-text: #101828;
-  --color-muted: #4a5a72;
-  --color-accent: #3b6ef6;
-  --color-accent-soft: #c9d9ff;
-  --color-danger: #e0384a;
-  --color-warning: #b26a00;
-  --color-success: #0e8f55;
+  --color-bg: #eef0f8;
+  --color-surface: rgba(255, 255, 255, 0.55);
+  --color-surface-2: rgba(255, 255, 255, 0.42);
+  --color-border: rgba(20, 24, 60, 0.08);
+  --color-text: #0f1222;
+  --color-muted: #6b7086;
+  --color-accent: #3a6df0;
+  --color-accent-2: #7a5cff;
+  --color-accent-soft: #dfe6ff;
+  --color-danger: #f0384f;
+  --color-warning: #e08a00;
+  --color-success: #1aa865;
 
-  /* Composantes RVB: indispensables pour teinter du verre en gardant la
-     transparence (rgb(... / alpha)). Une couleur hexa donnerait un aplat. */
-  --accent-rgb: 59 110 246;
-  --danger-rgb: 224 56 74;
+  --accent-rgb: 58 109 240;
+  --danger-rgb: 240 56 79;
 
-  /* Un fond coloré et contrasté est la condition du verre: sans lui le flou
-     n'a rien à diffuser et les panneaux retombent en gris plat. */
+  --grad-primary: linear-gradient(135deg, #4b7bff 0%, #7a5cff 100%);
+
   --app-bg:
-    radial-gradient(at 12% 18%, rgba(88, 140, 255, 0.62) 0px, transparent 52%),
-    radial-gradient(at 88% 12%, rgba(255, 138, 216, 0.5) 0px, transparent 50%),
-    radial-gradient(at 78% 82%, rgba(94, 214, 255, 0.55) 0px, transparent 50%),
-    radial-gradient(at 20% 88%, rgba(168, 132, 255, 0.5) 0px, transparent 52%),
-    linear-gradient(135deg, #eef2ff 0%, #fdf1f8 100%);
+    radial-gradient(60% 50% at 0% 0%, rgba(167, 196, 255, 0.85) 0%, transparent 70%),
+    radial-gradient(50% 45% at 100% 0%, rgba(255, 196, 222, 0.8) 0%, transparent 70%),
+    radial-gradient(55% 50% at 100% 100%, rgba(170, 236, 220, 0.75) 0%, transparent 70%),
+    radial-gradient(50% 50% at 0% 100%, rgba(255, 220, 180, 0.7) 0%, transparent 70%),
+    radial-gradient(40% 40% at 50% 50%, rgba(214, 200, 255, 0.55) 0%, transparent 70%),
+    linear-gradient(180deg, #f4f5fb 0%, #eef0f8 100%);
 
-  --glass-bg: rgba(255, 255, 255, 0.17);
-  --glass-panel: rgba(255, 255, 255, 0.17);
-  --glass-menu-bg: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.3);
+  --glass-bg: rgba(255, 255, 255, 0.48);
+  --glass-panel: rgba(255, 255, 255, 0.6);
+  --glass-menu-bg: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.85);
   --glass-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
-  --glass-line: rgba(255, 255, 255, 0.8);
-  --glass-line-soft: rgba(255, 255, 255, 0.3);
+    0 1px 1px rgba(20, 24, 60, 0.04), 0 12px 32px -12px rgba(40, 50, 110, 0.22);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-blur: blur(28px) saturate(180%);
 
-  /* Reflet spéculaire: la diagonale claire qui fait lire la surface comme un
-     miroir plutôt que comme un simple voile translucide. */
-  --glass-mirror: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.5) 0%,
-    rgba(255, 255, 255, 0.12) 32%,
-    rgba(255, 255, 255, 0) 55%,
-    rgba(255, 255, 255, 0.08) 100%
-  );
-  --glass-blur: blur(18px) saturate(180%);
-
-  /* Bille de verre, version claire: irisation très pâle, halo blanc large. */
-  --orb-tint: rgba(255, 255, 255, 0.32);
-  --orb-c1: rgba(178, 224, 255, 0.8); /* cyan, haut-gauche */
-  --orb-c2: rgba(202, 194, 255, 0.72); /* violet, centre */
-  --orb-c3: rgba(255, 200, 238, 0.78); /* rose, bas-droite */
-  --orb-rim: rgba(255, 255, 255, 0.95);
-  --orb-ring: rgba(255, 255, 255, 0.6);
-  --orb-shadow:
-    0 0 80px rgba(255, 255, 255, 0.85), 0 0 170px rgba(214, 222, 255, 0.6),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
-    inset -20px -24px 46px -22px rgba(255, 255, 255, 0.95),
-    inset 24px 28px 54px -26px rgba(255, 255, 255, 0.85);
-  --orb-blur: blur(10px) saturate(160%);
+  --seg-bg: rgba(118, 118, 128, 0.12);
+  --seg-thumb: #ffffff;
+  --row-press: rgba(20, 24, 60, 0.05);
+  --toast-bg: rgba(255, 255, 255, 0.92);
+  --log-code: rgba(20, 24, 60, 0.05);
+  --scrim: rgba(15, 18, 34, 0.32);
 }
 
-/* --- Thème sombre --- */
+/* --- Sombre : nuit aurore --- */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #080c16;
-  --color-surface: rgba(255, 255, 255, 0.08);
+  --color-bg: #0b0d1a;
+  --color-surface: rgba(255, 255, 255, 0.07);
   --color-surface-2: rgba(255, 255, 255, 0.05);
-  --color-border: rgba(255, 255, 255, 0.16);
-  --color-text: #eef2f8;
-  --color-muted: #9aa8bd;
-  --color-accent: #5b8cff;
-  --color-accent-soft: #1e3a5f;
-  --color-danger: #f2646f;
-  --color-warning: #fbbf24;
-  --color-success: #34d399;
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-text: #f3f4fb;
+  --color-muted: #9a9fb8;
+  --color-accent: #6e95ff;
+  --color-accent-2: #a08bff;
+  --color-accent-soft: #1d2650;
+  --color-danger: #ff5a6e;
+  --color-warning: #ffb547;
+  --color-success: #3ddc91;
 
-  --accent-rgb: 91 140 255;
-  --danger-rgb: 242 100 111;
+  --accent-rgb: 110 149 255;
+  --danger-rgb: 255 90 110;
+
+  --grad-primary: linear-gradient(135deg, #5a86ff 0%, #8f6bff 100%);
 
   --app-bg:
-    radial-gradient(at 12% 18%, rgba(59, 96, 220, 0.5) 0px, transparent 52%),
-    radial-gradient(at 88% 12%, rgba(190, 60, 160, 0.38) 0px, transparent 50%),
-    radial-gradient(at 78% 82%, rgba(30, 150, 200, 0.4) 0px, transparent 50%),
-    radial-gradient(at 20% 88%, rgba(110, 70, 220, 0.42) 0px, transparent 52%),
-    linear-gradient(135deg, #0a0f1c 0%, #140f22 100%);
+    radial-gradient(60% 50% at 0% 0%, rgba(70, 90, 220, 0.45) 0%, transparent 70%),
+    radial-gradient(50% 45% at 100% 0%, rgba(190, 70, 160, 0.32) 0%, transparent 70%),
+    radial-gradient(55% 50% at 100% 100%, rgba(30, 160, 150, 0.3) 0%, transparent 70%),
+    radial-gradient(50% 50% at 0% 100%, rgba(120, 70, 220, 0.32) 0%, transparent 70%),
+    linear-gradient(180deg, #0d0f1f 0%, #0a0b16 100%);
 
-  --glass-bg: rgba(255, 255, 255, 0.08);
-  --glass-panel: rgba(255, 255, 255, 0.09);
-  --glass-menu-bg: rgba(22, 28, 44, 0.86);
-  --glass-border: rgba(255, 255, 255, 0.18);
-  --glass-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
-  --glass-line: rgba(255, 255, 255, 0.6);
-  --glass-line-soft: rgba(255, 255, 255, 0.16);
+  --glass-bg: rgba(255, 255, 255, 0.06);
+  --glass-panel: rgba(30, 33, 58, 0.55);
+  --glass-menu-bg: rgba(28, 30, 52, 0.9);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 16px 40px -14px rgba(0, 0, 0, 0.7);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --glass-blur: blur(30px) saturate(170%);
 
-  --glass-mirror: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.05) 32%,
-    rgba(255, 255, 255, 0) 55%,
-    rgba(255, 255, 255, 0.04) 100%
-  );
-  --glass-blur: blur(20px) saturate(170%);
+  --seg-bg: rgba(118, 118, 128, 0.24);
+  --seg-thumb: rgba(99, 99, 110, 0.85);
+  --row-press: rgba(255, 255, 255, 0.06);
+  --toast-bg: rgba(36, 38, 64, 0.94);
+  --log-code: rgba(0, 0, 0, 0.3);
+  --scrim: rgba(0, 0, 0, 0.5);
+}
 
-  /* En sombre: plus grosse et franchement irisée, le halo remplace l'ombre. */
-  --orb-tint: rgba(255, 255, 255, 0.16);
-  --orb-c1: rgba(96, 196, 255, 0.88);
-  --orb-c2: rgba(150, 126, 255, 0.85);
-  --orb-c3: rgba(255, 124, 214, 0.84);
-  --orb-rim: rgba(255, 255, 255, 0.85);
-  --orb-ring: rgba(255, 255, 255, 0.35);
-  --orb-shadow:
-    0 0 100px rgba(180, 140, 255, 0.45), 0 0 210px rgba(110, 175, 255, 0.28),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-    inset -20px -24px 46px -22px rgba(255, 255, 255, 0.8),
-    inset 24px 28px 54px -26px rgba(255, 255, 255, 0.7);
-  --orb-blur: blur(12px) saturate(150%);
+html {
+  font-size: 16.5px;
 }
 
 html,
@@ -148,230 +131,555 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  background-color: var(--color-bg);
   background-image: var(--app-bg);
   background-attachment: fixed;
   color: var(--color-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overscroll-behavior-y: none;
   transition:
     background-color 300ms ease,
     color 300ms ease;
 }
 
-/* --- Bille de verre en fond --- */
-/* Elle passe SOUS l'interface: les panneaux la floutent au passage, ce qui
-   donne sa profondeur au verre. D'où le z-index et #root au-dessus. */
+/* Les bulles animees de l'ancien design : retirees, le fond aurore suffit
+   et le rendu reste net (et plus leger sur telephone). */
 .orb-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
+  display: none;
 }
 #root {
   position: relative;
   z-index: 1;
 }
 
-/* Les positions sont pilotées par src/lib/orbs.ts (rebond sur les bords et
-   entre bulles). Le CSS ne gère plus que l'apparence et les tailles. */
-.orb-1 {
-  --orb-size: 170px;
-}
-.orb-2 {
-  --orb-size: 120px;
-}
-.orb-3 {
-  --orb-size: 205px;
-}
+/* ==========================================================================
+   Verre
+   ========================================================================== */
 
-.orb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--orb-size);
-  height: var(--orb-size);
-  border-radius: 50%;
-  /* Irisation de bulle de savon: cyan en haut à gauche, violet au centre,
-     rose en bas à droite. Les trois foyers décentrés font lire une sphère. */
-  background:
-    radial-gradient(circle at 26% 20%, var(--orb-c1) 0%, transparent 58%),
-    radial-gradient(circle at 58% 55%, var(--orb-c2) 0%, transparent 62%),
-    radial-gradient(circle at 76% 84%, var(--orb-c3) 0%, transparent 60%),
-    var(--orb-tint);
-  backdrop-filter: var(--orb-blur);
-  -webkit-backdrop-filter: var(--orb-blur);
-  /* Le liseré vif est ce qui donne la paroi de la bulle. */
-  border: 1px solid var(--orb-rim);
-  box-shadow: var(--orb-shadow);
-  will-change: transform;
-}
-
-/* Mobile: une seule bulle et des flous plus légers. Trois backdrop-filter en
-   mouvement plus ceux des panneaux mettent un téléphone à genoux. */
-@media (max-width: 640px) {
-  .orb-2,
-  .orb-3 {
-    display: none;
-  }
-  :root {
-    --orb-blur: blur(6px) saturate(150%);
-    --glass-blur: blur(12px) saturate(160%);
-  }
-  :root[data-theme='dark'] {
-    --orb-blur: blur(7px) saturate(140%);
-    --glass-blur: blur(13px) saturate(150%);
-  }
-}
-
-/* Paroi intérieure: le second cercle concentrique, plus lumineux en bas, qui
-   distingue une bulle creuse d'un simple disque dégradé. */
-.orb::before {
-  content: '';
-  position: absolute;
-  inset: 4.5%;
-  border-radius: 50%;
-  border: 1px solid var(--orb-ring);
-  box-shadow:
-    inset 0 -18px 30px -16px rgba(255, 255, 255, 0.9),
-    inset 6px 8px 20px -14px rgba(255, 255, 255, 0.7);
-}
-
-/* Éclats spéculaires: la grappe en haut à gauche, la traînée à droite et
-   quelques piqûres de lumière. C'est ce qui trahit une surface polie. */
-.orb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse 15% 8% at 26% 19%, rgba(255, 255, 255, 0.95), transparent 70%),
-    radial-gradient(ellipse 8% 4.5% at 19% 26%, rgba(255, 255, 255, 0.8), transparent 72%),
-    radial-gradient(ellipse 5% 3% at 34% 28%, rgba(255, 255, 255, 0.7), transparent 72%),
-    radial-gradient(ellipse 4% 17% at 73% 40%, rgba(255, 255, 255, 0.5), transparent 72%),
-    radial-gradient(ellipse 2.5% 2% at 17% 54%, rgba(255, 255, 255, 0.6), transparent 74%),
-    radial-gradient(ellipse 2% 1.6% at 29% 64%, rgba(255, 255, 255, 0.5), transparent 74%);
-  transform: rotate(-8deg);
-}
-
-/* --- Verre --- */
-/* .glass: panneaux et cartes. Les deux liserés (haut et gauche) sont ce qui
-   donne l'impression d'une tranche de verre éclairée. overflow hidden les
-   contient dans les coins arrondis: à ne pas utiliser sur un conteneur dont
-   un enfant doit déborder. */
 .glass {
-  /* Deux couches: le reflet diagonal par-dessus la teinte translucide. */
-  background: var(--glass-mirror), var(--glass-panel);
+  background: var(--glass-panel);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
   position: relative;
   overflow: hidden;
 }
-.glass::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--glass-line), transparent);
-  pointer-events: none;
-}
-.glass::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 100%;
-  background: linear-gradient(
-    180deg,
-    var(--glass-line),
-    transparent,
-    var(--glass-line-soft)
-  );
-  pointer-events: none;
-}
 
-/* Variante légère: pour les tuiles et petits éléments répétés, sans flou
-   (un backdrop-filter par vignette écroulerait le défilement d'une galerie). */
+/* Sans flou : pour les elements repetes (un backdrop-filter par vignette
+   ecroulerait le defilement d'une galerie). */
 .glass-soft {
-  background: var(--glass-mirror), var(--glass-bg);
+  background: var(--glass-bg);
   border: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: var(--glass-hi);
 }
 
-/* Menu: du verre, mais plus dense. Un panneau de navigation doit rester
-   lisible par-dessus n'importe quel contenu, contrairement à une carte posée
-   dans le flux de la page. */
 .glass-menu {
-  background: var(--glass-mirror), var(--glass-menu-bg);
-  backdrop-filter: blur(24px) saturate(190%);
-  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  background: var(--glass-menu-bg);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
 }
 
-/* Variante barre: pas d'overflow hidden, pour laisser sortir le menu qui
-   s'ouvre au-dessus. */
+/* Pas d'overflow hidden : laisse sortir le menu qui s'ouvre au-dessus. */
 .glass-bar {
-  background: var(--glass-mirror), var(--glass-panel);
+  background: var(--glass-panel);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  border-top: 1px solid var(--glass-border);
-  box-shadow:
-    0 -8px 32px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 var(--glass-line);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
   position: relative;
 }
 
-/* --- Boutons et états actifs, en verre teinté --- */
-/* Un aplat de bleu au milieu de panneaux en verre casse tout l'effet: les
-   éléments colorés sont donc du verre teinté, avec le même reflet et les
-   mêmes arêtes lumineuses. */
-.glass-accent,
-.glass-danger {
-  backdrop-filter: blur(12px) saturate(170%);
-  -webkit-backdrop-filter: blur(12px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  color: #fff;
-  position: relative;
-  overflow: hidden;
-}
+/* Bouton principal : degrade bleu -> violet, comme un bouton iOS rempli. */
 .glass-accent {
-  background: var(--glass-mirror), rgb(var(--accent-rgb) / 0.72);
+  background: var(--grad-primary);
+  color: #fff;
+  border: 0;
   box-shadow:
-    0 6px 20px rgb(var(--accent-rgb) / 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+    0 8px 20px -8px rgb(var(--accent-rgb) / 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  position: relative;
 }
 .glass-danger {
-  background: var(--glass-mirror), rgb(var(--danger-rgb) / 0.72);
+  background: linear-gradient(135deg, #ff5a6e 0%, #f0384f 100%);
+  color: #fff;
+  border: 0;
   box-shadow:
-    0 6px 20px rgb(var(--danger-rgb) / 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
-}
-.glass-accent::before,
-.glass-danger::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9), transparent);
-  pointer-events: none;
+    0 8px 20px -8px rgb(var(--danger-rgb) / 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  position: relative;
 }
 
-/* Zone sûre iOS (encoche + barre du bas) */
+/* ==========================================================================
+   Typographie
+   Hors layer : ces regles gagnent sur font-semibold & co.
+   ========================================================================== */
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+h1 {
+  font-weight: 800;
+}
+h2 {
+  font-weight: 700;
+}
+
+/* Grand titre iOS */
+.large-title {
+  font-size: 2.1rem;
+  line-height: 1.08;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+.page-sub {
+  margin-top: 0.25rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+/* Petite etiquette de section, au-dessus d'une liste groupee */
+.section-label {
+  margin: 1.4rem 0.25rem 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--color-muted);
+}
+
+.brand {
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* ==========================================================================
+   Controles
+   ========================================================================== */
+
+/* Controle segmente iOS : fond gris translucide, pouce blanc en relief. */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--seg-bg);
+}
+.seg > * {
+  border-radius: 9px;
+  padding: 0.38rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-text);
+  opacity: 0.75;
+  transition:
+    background 180ms ease,
+    box-shadow 180ms ease,
+    opacity 180ms ease;
+}
+.seg > .seg-on,
+.seg > [aria-current='page'] {
+  opacity: 1;
+  background: var(--seg-thumb);
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.12),
+    0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+/* Bouton pastille en verre (actions secondaires) */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi);
+  transition:
+    transform 120ms ease,
+    background 160ms ease;
+}
+.pill:active {
+  transform: scale(0.96);
+}
+.pill-on {
+  color: #fff;
+  border-color: transparent;
+  background: var(--grad-primary);
+  box-shadow: 0 6px 16px -6px rgb(var(--accent-rgb) / 0.6);
+}
+.pill-danger {
+  color: var(--color-danger);
+}
+
+/* Bouton rond (retour, plus, etc.) */
+.icon-btn {
+  display: flex;
+  height: 2.25rem;
+  width: 2.25rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi);
+  transition: transform 120ms ease;
+}
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+/* Puces de filtre (journal) */
+.chip {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 0.42rem 0.95rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  transition: transform 120ms ease;
+}
+.chip:active {
+  transform: scale(0.96);
+}
+.chip-on {
+  color: #fff;
+  border-color: transparent;
+  background: var(--grad-primary);
+}
+
+/* Champ de saisie */
+.field {
+  border-radius: 14px;
+  padding: 0.75rem 1rem;
+  font-size: 0.95rem;
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi);
+  outline: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.field:focus {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.15);
+}
+
+/* ==========================================================================
+   Listes groupees (Reglages iOS)
+   ========================================================================== */
+
+.list-group {
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--glass-panel);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
+}
+.list-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 1rem;
+  text-align: left;
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: background 120ms ease;
+}
+.list-row + .list-row {
+  border-top: 1px solid var(--color-border);
+}
+button.list-row:active,
+a.list-row:active {
+  background: var(--row-press);
+}
+.list-chevron {
+  margin-left: auto;
+  color: var(--color-muted);
+  opacity: 0.6;
+  font-size: 1.1rem;
+}
+
+/* Emoji dans une tuile de couleur, comme les icones des Reglages iOS. */
+.emoji-tile {
+  display: inline-flex;
+  height: 2rem;
+  width: 2rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 1.15rem;
+  line-height: 1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 6px -2px rgba(0, 0, 0, 0.18);
+}
+.emoji-tile.lg {
+  height: 2.6rem;
+  width: 2.6rem;
+  border-radius: 12px;
+  font-size: 1.35rem;
+}
+.emoji-tile.xl {
+  height: 4.2rem;
+  width: 4.2rem;
+  border-radius: 20px;
+  font-size: 2.1rem;
+}
+.tint-blue { background: linear-gradient(135deg, #cfe0ff, #a9c4ff); }
+.tint-violet { background: linear-gradient(135deg, #e3d9ff, #c6b3ff); }
+.tint-pink { background: linear-gradient(135deg, #ffd9ea, #ffb8d4); }
+.tint-peach { background: linear-gradient(135deg, #ffe3cc, #ffc9a3); }
+.tint-mint { background: linear-gradient(135deg, #cff5e7, #a3e8cf); }
+.tint-yellow { background: linear-gradient(135deg, #fff1bf, #ffe08a); }
+.tint-red { background: linear-gradient(135deg, #ffd6d9, #ffb0b8); }
+.tint-gray { background: linear-gradient(135deg, #eceef5, #d6d9e6); }
+:root[data-theme='dark'] .emoji-tile {
+  filter: saturate(0.9) brightness(0.82);
+}
+
+/* Carte de chiffre */
+.stat-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-muted);
+}
+.stat-value {
+  margin-top: 0.15rem;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* Pastilles de compteur */
+.badge {
+  display: flex;
+  height: 1.1rem;
+  min-width: 1.1rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0 0.3rem;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #fff;
+  background: #ff3b30;
+  box-shadow: 0 0 0 2px var(--glass-menu-bg);
+}
+.badge-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: #ff3b30;
+  box-shadow: 0 0 0 2px var(--glass-menu-bg);
+}
+
+/* ==========================================================================
+   Navigation
+   ========================================================================== */
+
+/* Barre d'onglets flottante (telephone) */
+.tabbar {
+  margin: 0 0.75rem calc(0.6rem + env(safe-area-inset-bottom));
+  border-radius: 26px;
+  background: var(--glass-menu-bg);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 18px 40px -16px rgba(30, 40, 100, 0.35),
+    var(--glass-hi);
+}
+.tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.55rem 0 0.5rem;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  transition: color 160ms ease;
+}
+.tab.active {
+  color: var(--color-accent);
+}
+.tab-plus {
+  display: flex;
+  height: 2.9rem;
+  width: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: -1.3rem;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--grad-primary);
+  box-shadow:
+    0 10px 24px -8px rgb(var(--accent-rgb) / 0.7),
+    0 0 0 4px var(--glass-menu-bg);
+  transition: transform 140ms ease;
+}
+.tab-plus:active {
+  transform: scale(0.92);
+}
+
+/* Barre laterale (ordinateur) */
+.sidebar {
+  margin: 0.75rem 0 0.75rem 0.75rem;
+  border-radius: 24px;
+}
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 12px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text);
+  transition: background 140ms ease;
+}
+.side-link:hover {
+  background: var(--row-press);
+}
+.side-link.active {
+  background: var(--seg-thumb);
+  box-shadow:
+    0 4px 12px -4px rgba(30, 40, 100, 0.22),
+    0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+/* Feuille du bas */
+.sheet {
+  border-radius: 28px 28px 0 0;
+}
+.grabber {
+  margin: 0.4rem auto 0.3rem;
+  height: 5px;
+  width: 38px;
+  border-radius: 999px;
+  background: var(--color-muted);
+  opacity: 0.35;
+}
+
+/* Tuile de galerie */
+.tile {
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(20, 24, 60, 0.08);
+  transition: transform 160ms ease;
+}
+.tile:active {
+  transform: scale(0.97);
+}
+
+/* ==========================================================================
+   Bandeaux
+   ========================================================================== */
+
+.toast {
+  background: var(--toast-bg);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 20px 44px -16px rgba(20, 24, 60, 0.4);
+  color: var(--color-text);
+  animation: toast-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+.toast-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.toast-error .toast-dot {
+  background: var(--color-danger);
+  box-shadow: 0 0 0 4px rgb(var(--danger-rgb) / 0.18);
+}
+.toast-success .toast-dot {
+  background: var(--color-success);
+}
+.toast-warning .toast-dot {
+  background: var(--color-warning);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+/* ==========================================================================
+   Journal
+   ========================================================================== */
+
+.log-row {
+  padding: 0.75rem 1rem;
+}
+.log-bar {
+  margin-top: 0.2rem;
+  width: 0.3rem;
+  align-self: stretch;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+.log-info .log-bar {
+  background: var(--color-accent);
+}
+.log-warn .log-bar {
+  background: var(--color-warning);
+}
+.log-error .log-bar {
+  background: var(--color-danger);
+}
+.log-error {
+  background: rgb(var(--danger-rgb) / 0.05);
+}
+.log-debug {
+  opacity: 0.7;
+}
+.log-cat {
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  background: var(--log-code);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.6rem;
+  font-weight: 800;
+}
+.log-row pre {
+  background: var(--log-code);
+}
+
+/* ==========================================================================
+   Divers
+   ========================================================================== */
+
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
@@ -379,7 +687,6 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Scrollbars discrètes */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -388,21 +695,19 @@ body {
   background: var(--color-border);
   border-radius: 4px;
 }
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
 
-/* Désactiver le tap highlight bleu mobile */
 * {
   -webkit-tap-highlight-color: transparent;
 }
 
 button {
   font: inherit;
-  /* Coupe le délai de double-tap sur ce qui se touche. Sans ça, un Android
-     dont le zoom est forcé dans les réglages d'accessibilité attend 300 ms
-     avant de valider l'appui, puis émet un clic fantôme qui retombe sur le
-     panneau tout juste ouvert. Le zoom à deux doigts reste possible. */
+  /* Coupe le delai de double-tap (clic fantome sur Android zoome). */
   touch-action: manipulation;
 }
-
 a,
 label,
 [role='button'] {
@@ -417,8 +722,6 @@ input::placeholder {
   color: var(--color-muted);
 }
 
-/* Changement d'écran: entrée en fondu + léger glissement, jamais de coupure
-   sèche. La clé de route déclenche l'animation à chaque navigation. */
 @keyframes page-in {
   from {
     opacity: 0;
@@ -429,35 +732,474 @@ input::placeholder {
     transform: none;
   }
 }
-/* Le mode de remplissage est « backwards » et PAS « both », et ce n'est pas un
-   détail d'animation.
-   Avec « both », l'animation continue de s'appliquer une fois terminée. Son
-   dernier palier vaut pourtant transform: none, mais le navigateur le retient
-   sous forme de matrice identité, et une matrice, même identité, fait de
-   l'élément le référent de tout ce qui est en position fixed à l'intérieur.
-   Résultat: chaque panneau « fixed inset-0 » ne couvrait plus l'écran mais
-   toute la hauteur de la page. Sur une galerie longue, le fond sombre
-   s'affichait bien (l'écran s'assombrissait) alors que la fenêtre, centrée
-   dans une boîte de 3000 px, se retrouvait très en dessous du champ de vision.
-   D'où un « ça bloque » chez celui qui a beaucoup de fichiers et rien du tout
-   chez celui qui en a quatre.
-   « backwards » ne remplit qu'avant le départ: une fois l'animation finie,
-   transform revient à none et les panneaux se recalent sur l'écran. */
+/* « backwards » et PAS « both » : avec « both », la matrice identite restee
+   en place fait de l'element le referent des position: fixed a l'interieur,
+   et les fenetres partaient sous l'ecran sur une galerie longue (vecu). */
 .page-in {
-  animation: page-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+  animation: page-in 280ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
 }
 
-/* Accessibilité: on respecte le réglage système "moins d'animations". */
 @media (prefers-reduced-motion: reduce) {
   .page-in {
     animation: none;
   }
-  /* Les bulles sont simplement placées sans boucle (voir orbs.ts): le décor
-     reste, rien ne bouge. */
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Couverture d'album (dossier) : carre colore, grand emoji */
+.album-cover {
+  display: flex;
+  aspect-ratio: 1;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  font-size: 2.6rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 8px 20px -10px rgba(30, 40, 100, 0.35);
+}
+:root[data-theme='dark'] .album-cover {
+  filter: saturate(0.9) brightness(0.8);
+}
+
+/* Pastille de personne */
+.avatar {
+  display: flex;
+  height: 2.6rem;
+  width: 2.6rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #ff8fb8, #a77bff);
+  box-shadow: 0 6px 14px -6px rgba(167, 123, 255, 0.7);
+}
+
+/* Petit mot joint, en bulle de message */
+.bubble {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 18px 18px 18px 6px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  background: var(--seg-bg);
+}
+
+.capitalize-first {
+  display: inline-block;
+}
+.capitalize-first::first-letter {
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Selection (galerie)
+   ========================================================================== */
+
+/* Pastille ronde : taille et position FIXES, coche ou non. Seul le fond
+   change. (Avant : .glass-accent imposait position: relative, la pastille
+   quittait son coin et « descendait » dans la tuile.) */
+.sel-dot {
+  display: flex;
+  height: 1.4rem;
+  width: 1.4rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  background: rgba(0, 0, 0, 0.18);
+  color: transparent;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition:
+    background 150ms ease,
+    transform 150ms ease;
+}
+.sel-dot.on {
+  background: var(--color-accent);
+  color: #fff;
+  transform: scale(1.06);
+}
+.sel-dot.off-light {
+  border-color: var(--color-muted);
+  background: transparent;
+  box-shadow: none;
+  opacity: 0.7;
+}
+.sel-dot.on.off-light,
+.sel-dot-sm.on {
+  border-color: var(--color-accent);
+  opacity: 1;
+}
+.sel-dot-sm {
+  height: 1.15rem;
+  width: 1.15rem;
+}
+.sel-dot-tile {
+  position: absolute;
+  left: 0.4rem;
+  bottom: 0.4rem;
+  z-index: 2;
+}
+
+/* Bouton ⋯ : toujours present, en haut a droite de chaque photo. */
+.more-dot {
+  position: absolute;
+  right: 0.35rem;
+  top: 0.35rem;
+  z-index: 2;
+  display: flex;
+  height: 1.7rem;
+  width: 1.7rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(20, 20, 30, 0.38);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+.more-dot:active {
+  transform: scale(0.9);
+}
+
+/* Tuile selectionnee : voile clair + liseré interieur couleur d'accent. */
+.tile-selected {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
+
+/* Barre de selection */
+.sel-bar {
+  border-radius: 26px;
+  padding: 0.75rem 0.6rem 0.6rem;
+  background: var(--glass-menu-bg);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 22px 48px -18px rgba(30, 40, 100, 0.45),
+    var(--glass-hi);
+  animation: toast-in 220ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+.sel-count {
+  display: flex;
+  height: 1.7rem;
+  min-width: 1.7rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #fff;
+  background: var(--grad-primary);
+}
+.sel-action {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 14px;
+  padding: 0.35rem 0.1rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
+}
+.sel-action > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-action:active {
+  background: var(--row-press);
+  transform: scale(0.95);
+}
+.sel-action:disabled {
+  opacity: 0.5;
+}
+.sel-action .emoji-tile {
+  height: 2.35rem;
+  width: 2.35rem;
+  border-radius: 12px;
+  font-size: 1.2rem;
+}
+
+/* ==========================================================================
+   Transferts
+   ========================================================================== */
+
+.stat-mini {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-radius: 16px;
+  padding: 0.6rem 0.7rem;
+  background: var(--seg-bg);
+}
+.stat-mini > span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-muted);
+}
+.stat-mini > strong {
+  margin-top: 0.15rem;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.stat-mini > em {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pastille flottante de progression */
+.transfer-pill {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--glass-menu-bg);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 14px 30px -12px rgba(30, 40, 100, 0.45);
+  animation: toast-in 240ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+.transfer-pill-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, rgb(var(--accent-rgb) / 0.18), rgb(var(--accent-rgb) / 0.32));
+  transition: width 400ms ease;
+}
+
+/* Centre de taches : les images s'illuminent l'une apres l'autre */
+@keyframes glow-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+    filter: brightness(1.6);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.03);
+    filter: brightness(1.35) drop-shadow(0 0 14px rgb(var(--accent-rgb) / 0.85));
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.glow-in {
+  animation: glow-in 900ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+.cell-tag {
+  position: absolute;
+  left: 0.3rem;
+  bottom: 0.3rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(240, 56, 79, 0.85);
+}
+.cell-tag-soft {
+  background: rgba(20, 20, 30, 0.55);
+}
+
+/* Pastilles d'etat (taches, envois) */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--seg-bg);
+  color: var(--color-text);
+}
+.status-chip.ok {
+  color: var(--color-success);
+  background: rgb(26 168 101 / 0.12);
+}
+.status-chip.wait {
+  color: var(--color-accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+.status-chip.bad {
+  color: var(--color-danger);
+  background: rgb(var(--danger-rgb) / 0.12);
+}
+
+/* Etat d'un fichier envoye, en coin de vignette */
+.tile-status {
+  position: absolute;
+  right: 0.3rem;
+  bottom: 0.3rem;
+  display: flex;
+  height: 1.35rem;
+  min-width: 1.35rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.tile-status.accepted {
+  background: var(--color-success);
+}
+.tile-status.pending {
+  background: var(--color-accent);
+}
+.tile-status.declined {
+  background: var(--color-danger);
+}
+
+/* Carte d'echecs a reprendre */
+.error-card {
+  border-radius: 22px;
+  padding: 1rem;
+  background: rgb(var(--danger-rgb) / 0.07);
+  border: 1px solid rgb(var(--danger-rgb) / 0.22);
+}
+
+/* ==========================================================================
+   Retrouver un fichier : halo qui respire autour de la vignette
+   ========================================================================== */
+.locate-glow {
+  position: relative;
+  z-index: 3;
+}
+.locate-glow::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -5px;
+  border-radius: 18px;
+  border: 3px solid var(--color-accent);
+  box-shadow:
+    0 0 0 4px rgb(var(--accent-rgb) / 0.25),
+    0 0 28px 6px rgb(var(--accent-rgb) / 0.55);
+  animation:
+    locate-in 550ms cubic-bezier(0.22, 0.61, 0.36, 1) both,
+    locate-breathe 1.8s ease-in-out 550ms infinite;
+}
+.locate-glow > *:first-child {
+  animation: locate-lift 550ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.locate-glow.leaving::after {
+  animation: locate-out 420ms ease forwards;
+}
+@keyframes locate-in {
+  from {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes locate-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 4px rgb(var(--accent-rgb) / 0.25),
+      0 0 22px 4px rgb(var(--accent-rgb) / 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 0 7px rgb(var(--accent-rgb) / 0.18),
+      0 0 38px 12px rgb(var(--accent-rgb) / 0.7);
+  }
+}
+@keyframes locate-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes locate-lift {
+  0% {
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Doublons */
+.dup-tag {
+  position: absolute;
+  left: 0.3rem;
+  top: 0.3rem;
+  display: flex;
+  height: 1.35rem;
+  width: 1.35rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  background: rgba(255, 200, 80, 0.95);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.dup-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 18px;
+  padding: 0.65rem 0.8rem;
+  background: rgba(255, 190, 70, 0.14);
+  border: 1px solid rgba(224, 138, 0, 0.25);
+}
+.status-chip.warn {
+  color: var(--color-warning);
+  background: rgba(255, 190, 70, 0.16);
 }

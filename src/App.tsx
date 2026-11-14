@@ -10,6 +10,7 @@ import { Spinner } from './components/ui'
 import Layout from './components/Layout'
 import ErrorBoundary from './components/ErrorBoundary'
 import Login from './screens/Login'
+import { BackgroundKeeper } from './lib/background'
 
 // Écrans chargés à la demande (bundle initial plus léger).
 const Gallery = lazy(() => import('./screens/Gallery'))
@@ -26,6 +27,12 @@ const ResetPassword = lazy(() => import('./screens/ResetPassword'))
 const Duplicates = lazy(() => import('./screens/Duplicates'))
 const FixDates = lazy(() => import('./screens/FixDates'))
 const Exports = lazy(() => import('./screens/Exports'))
+const Logs = lazy(() => import('./screens/Logs'))
+const Sent = lazy(() => import('./screens/Sent'))
+const Tasks = lazy(() => import('./screens/Tasks'))
+const TaskDetail = lazy(() =>
+  import('./screens/Tasks').then((m) => ({ default: m.TaskDetail })),
+)
 
 function Loader() {
   return (
@@ -53,6 +60,8 @@ function Gate() {
   return (
     <QueueProvider>
       <ExportProvider>
+        {/* Service Android d'arrière-plan + pastille de progression */}
+        <BackgroundKeeper />
         <Suspense fallback={<Loader />}>
           <AppRoutes />
         </Suspense>
@@ -77,6 +86,10 @@ function AppRoutes() {
         <Route path="/duplicates" element={<Duplicates />} />
         <Route path="/dates" element={<FixDates />} />
         <Route path="/exports" element={<Exports />} />
+        <Route path="/logs" element={<Logs />} />
+        <Route path="/tasks" element={<Tasks />} />
+        <Route path="/sent" element={<Sent />} />
+        <Route path="/tasks/:id" element={<TaskDetail />} />
       </Route>
       {/* Visionneuse plein écran (hors layout) */}
       <Route path="/view/:scope/:id" element={<Viewer />} />
