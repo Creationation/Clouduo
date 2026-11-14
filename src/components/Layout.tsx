@@ -7,6 +7,7 @@ import { IconGallery, IconShared, IconPlus, IconInbox, IconMenu } from './icons'
 import Logo from './Logo'
 import { EmojiTile, type Tint } from './PageHeader'
 import { TransferPill } from './TransferPanel'
+import CleanupPrompter from './CleanupPrompter'
 import { onLog, unseenErrorCount } from '../lib/log'
 import InstallPrompt from './InstallPrompt'
 import { pendingShared, onShared } from '../lib/shareTarget'
@@ -83,6 +84,7 @@ const library: Place[] = [
   { to: '/upload', key: 'nav.upload', emoji: '⬆️', tint: 'violet' },
 ]
 const tools: Place[] = [
+  { to: '/free', key: 'free.title', emoji: '🧹', tint: 'mint' },
   { to: '/tasks', key: 'tasks.title', emoji: '🗂️', tint: 'peach' },
   { to: '/exports', key: 'exports.title', emoji: '📲', tint: 'blue' },
   { to: '/backup', key: 'backup.title', emoji: '🛟', tint: 'mint' },
@@ -182,6 +184,7 @@ export default function Layout() {
         </main>
 
         {!hideBar && <TransferPill />}
+        <CleanupPrompter />
 
         {!hideBar && (
           <div className="px-2 md:hidden">

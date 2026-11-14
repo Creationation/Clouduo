@@ -70,18 +70,19 @@ export default function Exports() {
 
   return (
     <div className="safe-top mx-auto max-w-2xl px-4">
-      <div className="mb-1 flex items-end justify-between gap-2">
-        <PageHeader emoji="📲" tint="blue" title={t('exports.title')} />
-        {finished && (
-          <button
-            onClick={clearFinished}
-            className="pill mb-6 text-xs"
-          >
-            {t('exports.clear')}
-          </button>
-        )}
-      </div>
-      <p className="mb-5 text-sm text-[var(--color-muted)]">
+      <PageHeader
+        emoji="📲"
+        tint="blue"
+        title={t('exports.title')}
+        right={
+          finished ? (
+            <button onClick={clearFinished} className="pill text-xs">
+              {t('exports.clear')}
+            </button>
+          ) : undefined
+        }
+      />
+      <p className="mb-5 text-center text-sm text-[var(--color-muted)]">
         {isApp() ? t('exports.introApp') : t('exports.introWeb')}
       </p>
       <TransferPanel kind="down" />

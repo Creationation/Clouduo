@@ -77,6 +77,8 @@ interface AddOptions {
   folderId?: string | null
   sendToUserId?: string
   note?: string
+  /** Proposer d'effacer du téléphone une fois l'envoi terminé. */
+  cleanAfter?: boolean
   /** Reprise depuis une tâche : « nom|taille » -> identifiant d'origine.
    *  L'envoi garde son identifiant (donc sa place dans la tâche et sa clé de
    *  stockage) au lieu de repartir comme un nouveau fichier. */
@@ -182,6 +184,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       markTaskItem(item.id, {
         status: item.status,
         fileId: item.fileId,
+        hash: item.hash,
         error: item.status === 'error' ? item.error : undefined,
       })
     }
@@ -453,7 +456,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         error: c.error,
       })),
       opts.sendToUserId ? 'send' : opts.scope,
-      { folderId: opts.folderId ?? null, note: opts.note },
+      { folderId: opts.folderId ?? null, note: opts.note, cleanAfter: opts.cleanAfter },
     )
     itemsRef.current.push(...created)
     // Une seule transaction: ajouter un dossier de milliers de fichiers doit

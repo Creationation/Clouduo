@@ -22,9 +22,12 @@ export function EmojiTile({
 }
 
 /**
- * Grand titre façon iOS : emoji en tuile, titre extra-gras, sous-titre
- * discret, actions à droite. Le même en-tête sur tous les écrans, c'est ce
- * qui donne l'impression d'une seule app et non d'écrans cousus ensemble.
+ * En-tête de chaque écran.
+ *
+ * Les boutons (retour à gauche, actions à droite) ont leur propre ligne en
+ * haut ; le titre vient dessous, ENTIER et centré. Avant, titre et boutons
+ * partageaient la même ligne et sur téléphone le titre était coupé
+ * (« Mes fichi… »). Un titre long passe à la ligne au lieu d'être tronqué.
  */
 export default function PageHeader({
   emoji,
@@ -42,13 +45,17 @@ export default function PageHeader({
   left?: ReactNode
 }) {
   return (
-    <header className="mb-5 flex items-end gap-3 pt-4" data-emoji={emoji} data-tint={tint}>
-      {left}
-      <div className="min-w-0 flex-1">
-        <h1 className="large-title truncate">{title}</h1>
-        {sub && <p className="page-sub truncate">{sub}</p>}
+    <header className="page-header" data-emoji={emoji} data-tint={tint}>
+      {(left || right) && (
+        <div className="page-toolbar">
+          <div className="flex min-w-0 items-center gap-2">{left}</div>
+          <div className="flex shrink-0 items-center gap-2">{right}</div>
+        </div>
+      )}
+      <div className="page-titles">
+        <h1 className="large-title">{title}</h1>
+        {sub && <p className="page-sub">{sub}</p>}
       </div>
-      {right && <div className="mb-1 flex shrink-0 items-center gap-2">{right}</div>}
     </header>
   )
 }

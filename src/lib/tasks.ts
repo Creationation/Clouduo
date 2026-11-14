@@ -24,6 +24,8 @@ export interface TaskItem {
   status: TaskItemStatus
   fileId?: string
   error?: string
+  /** empreinte du contenu (pour retrouver le fichier sur le téléphone) */
+  hash?: string
 }
 
 export interface Task {
@@ -38,6 +40,12 @@ export interface Task {
   note?: string
   /** quand le dernier fichier a fini (réussi ou non) */
   finishedAt?: number
+  /** « Effacer du téléphone après l'envoi » demandé à l'envoi */
+  cleanAfter?: boolean
+  /** proposition déjà faite (acceptée ou « plus tard ») */
+  cleanAsked?: boolean
+  /** bilan de l'effacement sur le téléphone */
+  cleaned?: { at: number; trashed: number; rejected: number; bytes: number }
   items: TaskItem[]
 }
 
@@ -131,7 +139,7 @@ export async function createTask(
   kind: TaskKind,
   items: TaskItem[],
   dest?: string,
-  extra?: { folderId?: string | null; note?: string },
+  extra?: { folderId?: string | null; note?: string; cleanAfter?: boolean },
 ) {
   await load()
   if (!items.length) return
@@ -143,6 +151,7 @@ export async function createTask(
     dest,
     folderId: extra?.folderId ?? null,
     note: extra?.note,
+    cleanAfter: extra?.cleanAfter,
     items,
   }
   cache.set(t.id, t)
@@ -190,6 +199,16 @@ export async function deleteTask(id: string) {
   cache.delete(id)
   for (const it of t.items) index.delete(it.qid)
   await (await db()).delete('tasks', id).catch(() => {})
+  emit()
+}
+
+/** Met à jour les informations d'une tâche (effacement sur le téléphone). */
+export async function setTaskMeta(id: string, patch: Partial<Pick<Task, 'cleanAsked' | 'cleaned'>>) {
+  await load()
+  const t = cache.get(id)
+  if (!t) return
+  Object.assign(t, patch)
+  scheduleFlush(t.id)
   emit()
 }
 

@@ -11,11 +11,10 @@ import FileChoiceSheet from './FileChoiceSheet'
 import MoveDialog from './MoveDialog'
 import { IconCheck } from './icons'
 import { Spinner } from './ui'
+import { useLongPress } from '../lib/longPress'
 import type { FileRow } from '../lib/types'
 
 const PAGE = 120
-const LONG_PRESS = 450
-const SLOP = 12
 
 /** Regroupe par jour de RÉCEPTION (date de la copie chez moi). */
 function byDay(files: FileRow[], locale: string) {
@@ -111,40 +110,15 @@ export default function ReceivedSection({ refreshKey }: { refreshKey: number }) 
       return n
     })
 
-  // Appui long (même réglage que la galerie : tolérance au doigt qui bouge,
-  // et le clic qui suit ne défait pas la sélection).
-  const timer = useRef<number | null>(null)
-  const at = useRef<{ x: number; y: number } | null>(null)
-  const pressed = useRef(false)
-  const cancel = () => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = null
-    at.current = null
-  }
-  const pressProps = (f: FileRow) => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      at.current = { x: e.clientX, y: e.clientY }
-      timer.current = window.setTimeout(() => {
-        timer.current = null
-        pressed.current = true
-        setPicking(true)
-        setSelection((p) => new Set(p).add(f.id))
-        navigator.vibrate?.(12)
-      }, LONG_PRESS)
-    },
-    onPointerUp: cancel,
-    onPointerCancel: cancel,
-    onPointerMove: (e: React.PointerEvent) => {
-      const p = at.current
-      if (p && (Math.abs(e.clientX - p.x) > SLOP || Math.abs(e.clientY - p.y) > SLOP)) cancel()
-    },
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  })
+  // Appui long : voir lib/longPress.ts (fiable au doigt sur Android).
+  const lp = useLongPress()
+  const pressProps = (f: FileRow) =>
+    lp.bind(() => {
+      setPicking(true)
+      setSelection((p) => (p.has(f.id) ? p : new Set(p).add(f.id)))
+    })
   const onTap = (f: FileRow) => {
-    if (pressed.current) {
-      pressed.current = false
-      return
-    }
+    if (lp.consumed()) return
     if (selecting) toggle(f.id)
     else setChoice(f)
   }
@@ -178,7 +152,7 @@ export default function ReceivedSection({ refreshKey }: { refreshKey: number }) 
 
   return (
     <section className="mt-2">
-      <div className="flex items-center justify-between">
+      <div className="section-head">
         <p className="section-label">✅ {t('inbox.received')}</p>
         <button
           onClick={() => {
@@ -187,7 +161,7 @@ export default function ReceivedSection({ refreshKey }: { refreshKey: number }) 
               setPicking(false)
             } else setPicking(true)
           }}
-          className={`pill mt-3 text-xs ${selecting ? 'pill-on' : ''}`}
+          className={`pill text-xs ${selecting ? 'pill-on' : ''}`}
         >
           {selecting ? t('select.done') : t('select.start')}
         </button>
@@ -240,6 +214,8 @@ export default function ReceivedSection({ refreshKey }: { refreshKey: number }) 
                           toggle(f.id)
                         }}
                         onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
                         aria-pressed={on}
                         className={`sel-dot sel-dot-tile ${on ? 'on' : ''}`}
                       >

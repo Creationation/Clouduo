@@ -229,18 +229,48 @@ h2 {
   font-weight: 700;
 }
 
-/* Grand titre iOS */
+/* En-tete d'ecran : boutons en haut, titre entier et centre dessous */
+.page-header {
+  margin-bottom: 1.25rem;
+  padding-top: 0.75rem;
+}
+.page-toolbar {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+.page-titles {
+  text-align: center;
+  padding: 0 0.25rem;
+}
 .large-title {
-  font-size: 2.1rem;
-  line-height: 1.08;
+  font-size: clamp(1.75rem, 7.5vw, 2.25rem);
+  line-height: 1.1;
   font-weight: 800;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .page-sub {
-  margin-top: 0.25rem;
+  margin-top: 0.3rem;
   font-size: 0.92rem;
   font-weight: 500;
   color: var(--color-muted);
+  text-wrap: balance;
+}
+/* Ligne de section : libelle a gauche, bouton a droite, alignes */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1.4rem 0.25rem 0.6rem;
+}
+.section-head .section-label {
+  margin: 0;
 }
 /* Petite etiquette de section, au-dessus d'une liste groupee */
 .section-label {
@@ -1202,4 +1232,48 @@ input::placeholder {
 .status-chip.warn {
   color: var(--color-warning);
   background: rgba(255, 190, 70, 0.16);
+}
+
+/* Vignettes : aucun geste natif du navigateur (glisser l'image, menu de
+   l'image, sélection de texte). Ce sont eux qui annulaient l'appui long au
+   doigt sur Android. L'image ne capte plus le toucher : la vignette, si. */
+.tile {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tile img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+/* Interrupteur iOS */
+.switch {
+  position: relative;
+  display: inline-block;
+  height: 1.75rem;
+  width: 2.9rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--seg-bg);
+  transition: background 200ms ease;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  height: 1.45rem;
+  width: 1.45rem;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.switch.on {
+  background: var(--color-success);
+}
+.switch.on::after {
+  transform: translateX(1.15rem);
 }

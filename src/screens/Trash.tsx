@@ -70,13 +70,13 @@ export default function Trash() {
           tint="gray"
           title={t('trash.title')}
           left={
-            <button onClick={() => nav('/settings')} className="icon-btn mb-1.5">
+            <button onClick={() => nav('/settings')} className="icon-btn">
               <IconChevron size={18} />
             </button>
           }
         />
       </div>
-      <p className="-mt-2 mb-4 text-sm font-medium text-[var(--color-muted)]">{t('trash.info')}</p>
+      <p className="-mt-2 text-center mb-4 text-sm font-medium text-[var(--color-muted)]">{t('trash.info')}</p>
 
       {loading ? (
         <div className="flex justify-center py-16 text-[var(--color-muted)]">

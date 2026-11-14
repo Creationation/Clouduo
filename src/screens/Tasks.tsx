@@ -25,6 +25,9 @@ import PageHeader, { EmojiTile } from '../components/PageHeader'
 import { Button, EmptyState, Spinner } from '../components/ui'
 import { IconChevron } from '../components/icons'
 import FileChoiceSheet from '../components/FileChoiceSheet'
+import { cleanTaskFromPhone } from '../lib/cleanTask'
+import { outcomeText } from '../components/CleanupPrompter'
+import { gallery } from '../lib/gallery'
 import type { FileRow, Scope } from '../lib/types'
 
 type T = (k: TKey) => string
@@ -253,6 +256,7 @@ export function TaskDetail() {
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [toPick, setToPick] = useState<string[]>([])
+  const [cleaning, setCleaning] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const locale = lang === 'de' ? 'de-AT' : 'fr-FR'
 
@@ -375,7 +379,7 @@ export function TaskDetail() {
         title={title(task, t, other?.display_name)}
         sub={when(task.createdAt, locale, t)}
         left={
-          <button onClick={() => nav('/tasks')} className="icon-btn mb-1.5" aria-label={t('action.back')}>
+          <button onClick={() => nav('/tasks')} className="icon-btn" aria-label={t('action.back')}>
             <IconChevron size={18} />
           </button>
         }
@@ -432,6 +436,46 @@ export function TaskDetail() {
             </p>
           )}
         </section>
+      )}
+
+      {/* Effacer du téléphone (application Android, envois réussis) */}
+      {up && gallery() && c.done > 0 && (
+        <div className="list-group mb-4">
+          {task.cleaned ? (
+            <div className="list-row">
+              <span className="emoji-tile tint-mint">🧹</span>
+              <span className="flex-1 text-sm">
+                {task.cleaned.trashed > 0
+                  ? `✅ ${task.cleaned.trashed} ${t('free.doneTrashed')} · ${fmtBytes(task.cleaned.bytes)}`
+                  : t('free.noneOnPhone')}
+              </span>
+            </div>
+          ) : (
+            <button
+              disabled={cleaning}
+              onClick={async () => {
+                setCleaning(true)
+                try {
+                  const o = await cleanTaskFromPhone(task)
+                  const m = outcomeText(o, t as never)
+                  toast(m.text, m.kind, 8000)
+                } catch (e) {
+                  toast(e instanceof Error ? e.message : String(e), 'error')
+                } finally {
+                  setCleaning(false)
+                }
+              }}
+              className="list-row"
+            >
+              <span className="emoji-tile tint-mint">{cleaning ? <Spinner className="h-4 w-4" /> : '🧹'}</span>
+              <span className="flex-1">
+                {t('free.taskButton')}
+                <span className="block text-xs font-medium text-[var(--color-muted)]">{t('free.toggleHint')}</span>
+              </span>
+              <span className="list-chevron">›</span>
+            </button>
+          )}
+        </div>
       )}
 
       {/* Filtres et vue */}

@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareTargetPlugin.class);
         registerPlugin(MediaSavePlugin.class);
         registerPlugin(BackgroundWorkPlugin.class);
+        registerPlugin(GalleryPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

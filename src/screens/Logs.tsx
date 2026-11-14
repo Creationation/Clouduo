@@ -212,7 +212,7 @@ export default function Logs() {
   return (
     <div className="safe-top mx-auto max-w-3xl px-4">
       <PageHeader emoji="🩺" tint="red" title={t('logs.title')} />
-      <p className="-mt-2 mb-5 text-sm font-medium text-[var(--color-muted)]">{t('logs.intro')}</p>
+      <p className="-mt-2 text-center mb-5 text-sm font-medium text-[var(--color-muted)]">{t('logs.intro')}</p>
 
       {/* État en direct */}
       <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

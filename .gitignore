@@ -27,3 +27,4 @@ supabase/.branches
 *.sln
 *.sw?
 public/demo/
+public/demo-cloud/

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, NavLink, useLocation } from 'react-router-dom'
 import { folderPath, type LocateTarget } from '../lib/locate'
 import { recipientHas } from '../lib/dupes'
+import { useLongPress } from '../lib/longPress'
 import type { FileRow, FileKind, Folder, Scope } from '../lib/types'
 import {
   listFiles,
@@ -178,48 +179,15 @@ export default function FilesBrowser({
   //  - au relachement, le clic de la tuile partait quand meme, et comme on
   //    venait de passer en mode selection il DESELECTIONNAIT aussitot ce
   //    qu'on venait de selectionner. Rien ne se passait, en apparence.
-  const longPress = useRef<number | null>(null)
-  const pressAt = useRef<{ x: number; y: number } | null>(null)
-  const pressed = useRef(false)
-  const SLOP = 12 // pixels toleres avant de considerer que le doigt defile
-
-  const cancelPress = () => {
-    if (longPress.current) clearTimeout(longPress.current)
-    longPress.current = null
-    pressAt.current = null
-  }
-
-  // Memes gestes pour une tuile de galerie et pour une ligne de document.
-  const pressProps = (f: FileRow) => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      pressAt.current = { x: e.clientX, y: e.clientY }
-      longPress.current = window.setTimeout(() => {
-        longPress.current = null
-        pressed.current = true
-        setPicking(true)
-        if (!selection.has(f.id)) toggle(f.id)
-        // Selectionner, et c'est tout : la barre de selection propose deja
-        // les actions. Ouvrir en plus le menu empilait deux fenetres.
-        navigator.vibrate?.(12)
-      }, 450)
-    },
-    onPointerUp: cancelPress,
-    onPointerMove: (e: React.PointerEvent) => {
-      const p = pressAt.current
-      if (!p) return
-      if (Math.abs(e.clientX - p.x) > SLOP || Math.abs(e.clientY - p.y) > SLOP)
-        cancelPress()
-    },
-    onPointerCancel: cancelPress,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  })
-
-  // Un clic qui suit un appui long ne doit rien defaire: l'appui a tranche.
-  const afterPress = (): boolean => {
-    if (!pressed.current) return false
-    pressed.current = false
-    return true
-  }
+  // Appui long : voir lib/longPress.ts (fiable au doigt sur Android).
+  const lp = useLongPress()
+  const pressProps = (f: FileRow) =>
+    lp.bind(() => {
+      setPicking(true)
+      setSelection((prev) => (prev.has(f.id) ? prev : new Set(prev).add(f.id)))
+    })
+  // Un clic qui suit un appui long ne doit rien défaire : l'appui a tranché.
+  const afterPress = (): boolean => lp.consumed()
 
   const folderId = crumbs[crumbs.length - 1].id
   const isDocs = mode === 'documents'
@@ -506,7 +474,7 @@ export default function FilesBrowser({
               onClick={() => goCrumb(crumbs.length - 2)}
               aria-label={t('action.back')}
               title={t('action.back')}
-              className="icon-btn mb-1.5"
+              className="icon-btn"
             >
               <IconChevron size={18} />
             </button>
@@ -648,7 +616,7 @@ export default function FilesBrowser({
                     >
                       📁
                     </span>
-                    <span className="mt-1.5 block truncate text-sm font-semibold">{f.name}</span>
+                    <span className="mt-1.5 line-clamp-2 block text-center text-sm font-semibold leading-snug">{f.name}</span>
                   </button>
                 ))}
               </div>
@@ -742,6 +710,8 @@ export default function FilesBrowser({
                           setSheet(f)
                         }}
                         onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
                         className="more-dot"
                         aria-label="actions"
                       >
@@ -912,6 +882,8 @@ function SelectDot({ selected, onClick }: { selected: boolean; onClick: () => vo
         onClick()
       }}
       onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       aria-label="select"
       aria-pressed={selected}
       className={`sel-dot sel-dot-tile ${selected ? 'on' : ''}`}

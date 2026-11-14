@@ -104,7 +104,7 @@ export default function Duplicates() {
   return (
     <div className="safe-top mx-auto max-w-2xl px-4">
       <PageHeader emoji="👯" tint="violet" title={t('dup.title')} />
-      <p className="-mt-2 mb-5 text-sm font-medium text-[var(--color-muted)]">{t('dup.intro')}</p>
+      <p className="-mt-2 text-center mb-5 text-sm font-medium text-[var(--color-muted)]">{t('dup.intro')}</p>
 
       {loading ? (
         <div className="flex justify-center py-16 text-[var(--color-muted)]">

@@ -8,6 +8,7 @@ import type { Scope } from '../lib/types'
 import QueueList from '../components/QueueList'
 import TransferPanel from '../components/TransferPanel'
 import BackgroundHint from '../components/BackgroundHint'
+import { galleryState } from '../lib/gallery'
 import PageHeader from '../components/PageHeader'
 import { Button, Spinner, formatBytes } from '../components/ui'
 import { useToast } from '../lib/toast'
@@ -35,6 +36,26 @@ export default function Upload() {
   const [lastAdded, setLastAdded] = useState<{ n: number; bytes: number } | null>(null)
   const [shared, setShared] = useState<SharedFileMeta[]>([])
   const [ingest, setIngest] = useState<{ done: number; total: number } | null>(null)
+  // « Effacer du téléphone après l'envoi » : seulement dans l'app Android.
+  const [canClean, setCanClean] = useState(false)
+  const [cleanAfter, setCleanAfter] = useState(() => {
+    try {
+      return localStorage.getItem('bubucloud:cleanAfter') === '1'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    galleryState().then((s) => setCanClean(s !== 'web' && s !== 'too-old' && s !== 'unsupported'))
+  }, [])
+  const setClean = (v: boolean) => {
+    setCleanAfter(v)
+    try {
+      localStorage.setItem('bubucloud:cleanAfter', v ? '1' : '0')
+    } catch {
+      /* rien */
+    }
+  }
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
@@ -84,6 +105,7 @@ export default function Upload() {
       scope,
       sendToUserId: dest === 'send' ? other?.id : undefined,
       note: dest === 'send' && note.trim() ? note.trim() : undefined,
+      cleanAfter: canClean && cleanAfter,
     })
     setLastAdded({ n: files.length, bytes: files.reduce((s, f) => s + f.size, 0) })
     setNote('')
@@ -158,6 +180,19 @@ export default function Upload() {
             {t('upload.sendHint')} {other.display_name}
           </p>
         </div>
+      )}
+
+      {canClean && (
+        <button onClick={() => setClean(!cleanAfter)} className="list-group mb-4 w-full">
+          <span className="list-row">
+            <span className="emoji-tile tint-mint">🧹</span>
+            <span className="flex-1 text-left">
+              {t('free.toggle')}
+              <span className="block text-xs font-medium text-[var(--color-muted)]">{t('free.toggleHint')}</span>
+            </span>
+            <span className={`switch ${cleanAfter ? 'on' : ''}`} aria-hidden />
+          </span>
+        </button>
       )}
 
       {/* Partage Android reçu: on demande confirmation avant de rapatrier */}

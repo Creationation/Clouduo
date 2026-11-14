@@ -87,14 +87,14 @@ export default function QueueList() {
 
   return (
     <div className="mt-2">
-      <div className="flex items-center justify-between">
+      <div className="section-head">
         <p className="section-label">
           📤 {t('upload.queue')} · {items.length}
         </p>
         {anyFinished && (
           <button
             onClick={clearFinished}
-            className="pill mt-3 text-xs"
+            className="pill text-xs"
           >
             {t('upload.clear')}
           </button>

@@ -189,6 +189,33 @@ const SENT = FILES.slice(0, 11).map((f, i) => ({
   recipient: { display_name: 'Vesna' },
 }))
 
+// Faux cloud pour le test « Libérer de l'espace » sur émulateur :
+// public/demo-cloud (hors Git) contient des copies exactes ou piégées des
+// photos poussées dans la galerie de l'émulateur.
+let emuLoaded: Promise<void> | null = null
+function loadEmu() {
+  if (!emuLoaded) {
+    emuLoaded = fetch('/demo-cloud/manifest.json')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { name: string; size: number; hash: string }[]) => {
+        for (const m of list) {
+          FILES.push(
+            file({
+              name: m.name,
+              size_bytes: m.size,
+              content_hash: m.hash,
+              r2_key: `emu/${m.name}`,
+              thumb_key: `emu/${m.name}`,
+              taken_at: day(30),
+            }),
+          )
+        }
+      })
+      .catch(() => {})
+  }
+  return emuLoaded
+}
+
 // --- Interception -----------------------------------------------------------
 
 const ok = (body: unknown, headers: Record<string, string> = {}, status = 200) =>
@@ -225,6 +252,15 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
 
   if (path.startsWith('/functions/v1/sign-download')) {
     const body = init?.body ? JSON.parse(String(init.body)) : {}
+    const emu = (k: string) => `${window.location.origin}/demo-cloud/${k.slice(4)}`
+    if (Array.isArray(body.keys) && body.keys.some((k: string) => k.startsWith('emu/'))) {
+      return ok({
+        urls: Object.fromEntries(
+          body.keys.map((k: string) => [k, k.startsWith('emu/') ? emu(k) : `/demo/${Number(k.replace(/\D/g, '') || 0) % 24}.jpg`]),
+        ),
+      })
+    }
+    if (typeof body.key === 'string' && body.key.startsWith('emu/')) return ok({ url: emu(body.key) })
     // Photos d'exemple locales (public/demo, hors Git).
     const img = (k: string) => `/demo/${Number(k.replace(/\D/g, '') || 0) % 24}.jpg`
     if (Array.isArray(body.keys)) return ok({ urls: Object.fromEntries(body.keys.map((k: string) => [k, img(k)])) })
@@ -243,6 +279,7 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
     return ok(FOLDERS.filter((f) => (!scope || f.scope === scope) && (parent ? parent === 'is.null' : true)))
   }
   if (rest === 'files') {
+    await loadEmu()
     const rows = filterFiles(q)
     const single = new Headers(init?.headers).get('Accept')?.includes('vnd.pgrst.object')
     return ok(single ? (rows[0] ?? null) : rows)
