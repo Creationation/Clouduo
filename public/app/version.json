@@ -1,7 +1,7 @@
 {
-  "versionCode": 10,
-  "versionName": "2.3",
-  "apk": "/app/BubuCloud-2.3.apk",
-  "sha256": "31320f1b088b4b83842c0e3636051b3ed3da64d0891f5d03613c583674281be0",
-  "notes": "Mises à jour intégrées, position GPS gardée, liste « Libérer de l’espace » mémorisée"
+  "versionCode": 11,
+  "versionName": "2.4",
+  "apk": "/app/BubuCloud-2.4.apk",
+  "sha256": "1715cb82a5ec153baf6cc341c3f84c33a376a762d415c5d3db0fda255c061d98",
+  "notes": "Envoyer des journées entières sans limite (Choisir dans ma galerie), envois de centaines de photos plus fiables"
 }

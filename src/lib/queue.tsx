@@ -97,6 +97,16 @@ interface QueueContextValue {
   /** Relance ces envois. Renvoie ceux qu'il faut resélectionner (fichier
    *  absent de l'appareil ou plus dans la file). */
   retryMany: (ids: string[]) => string[]
+  /** Photos et vidéos de la galerie intégrée (lues seulement à leur tour). */
+  addPhone: (items: PhoneSource[], opts: AddOptions) => Promise<void>
+}
+
+export interface PhoneSource {
+  uri: string
+  name: string
+  size: number
+  mime: string
+  modified: number
 }
 
 const QueueContext = createContext<QueueContextValue>({} as QueueContextValue)
@@ -146,7 +156,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           }
           // Un envoi non terminé dont les octets ont disparu ne peut pas
           // reprendre. On le dit au lieu de le laisser tourner dans le vide.
-          if (!it.file && !isFinished(it.status)) {
+          if (!it.file && !it.nativeUri && !isFinished(it.status)) {
             it.status = 'error'
             it.error = 'fichier introuvable, a resélectionner'
             putItem(it)
@@ -316,6 +326,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
           }, retryDelay(n))
           timers.current.set(item.id, timer)
         } else {
+          if (item.nativeUri) item.file = undefined
           logger.error('upload', 'abandon', {
             file: item.name,
             size: item.size,
@@ -551,7 +562,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const missing: string[] = []
     for (const id of ids) {
       const it = itemsRef.current.find((i) => i.id === id)
-      if (!it || !it.file) {
+      if (!it || (!it.file && !it.nativeUri)) {
         missing.push(id)
         continue
       }
@@ -561,6 +572,57 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       }
     }
     return missing
+  }
+
+  // Galerie intégrée : pas d'octets à l'ajout, seulement l'adresse du fichier
+  // dans la galerie. Même anti-doublon, même tâche, même destination.
+  const addPhone: QueueContextValue['addPhone'] = async (sources, opts) => {
+    if (!sources.length) return
+    const batchId = opts.sendToUserId ? uuid() : undefined
+    const inQueue = new Set(
+      itemsRef.current
+        .filter((i) => !isFinished(i.status) && i.scope === opts.scope && (i.sendToUserId ?? '') === (opts.sendToUserId ?? ''))
+        .map((i) => i.nativeUri ?? `${i.name}|${i.size}|${i.lastModified ?? ''}`),
+    )
+    const created: QueueItem[] = []
+    let skipped = 0
+    for (const s of sources) {
+      if (inQueue.has(s.uri) || inQueue.has(`${s.name}|${s.size}|${s.modified}`)) {
+        skipped++
+        continue
+      }
+      inQueue.add(s.uri)
+      const mime = s.mime || 'application/octet-stream'
+      created.push({
+        id: uuid(),
+        nativeUri: s.uri,
+        name: s.name,
+        size: s.size,
+        lastModified: s.modified,
+        mime,
+        kind: detectKind(mime),
+        scope: opts.scope,
+        folderId: opts.folderId ?? null,
+        status: 'pending',
+        progress: 0,
+        sendToUserId: opts.sendToUserId,
+        note: opts.note,
+        batchId,
+        createdAt: Date.now(),
+      })
+    }
+    if (skipped) notify?.(`${skipped} ${t('upload.alreadyQueued')}`, 'info')
+    if (!created.length) return
+    void createTask(
+      'upload',
+      created.map((c) => ({ qid: c.id, name: c.name, size: c.size, kind: c.kind, status: 'pending' as const })),
+      opts.sendToUserId ? 'send' : opts.scope,
+      { folderId: opts.folderId ?? null, note: opts.note, cleanAfter: opts.cleanAfter },
+    )
+    itemsRef.current.push(...created)
+    await putItems(created)
+    rerender()
+    pump()
   }
 
   const clearFinished = () => {
@@ -667,6 +729,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         clearFinished,
         activeCount,
         retryMany,
+        addPhone,
       }}
     >
       {children}

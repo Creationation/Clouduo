@@ -5,6 +5,7 @@ import { extractMeta } from './media'
 import { makeThumbnail } from './thumbnail'
 import { logger, errInfo } from './log'
 import { recipientHas } from './dupes'
+import { loadPhoneFile, phoneThumbBlob } from './gallery'
 
 const MULTIPART_THRESHOLD = 100 * 1024 * 1024 // 100 Mo
 const MIN_PART_SIZE = 16 * 1024 * 1024 // 16 Mo
@@ -114,6 +115,8 @@ export async function processItem(
   // Les octets vivent à part (voir db.ts). Une reprise dont le stockage a été
   // vidé par le système arrive ici sans fichier: on le dit clairement au lieu
   // de planter sur un accès à undefined.
+  // Photo de la galerie du téléphone : lue maintenant, pas avant.
+  if (!item.file && item.nativeUri) item.file = await loadPhoneFile(item.nativeUri)
   const file = item.file
   if (!file) throw new Error('fichier introuvable, a resélectionner')
 
@@ -125,7 +128,11 @@ export async function processItem(
     const t1 = performance.now()
     const hash = await fileHash(file)
     const t2 = performance.now()
-    const thumbBlob = await makeThumbnail(file, meta.kind)
+    // Miniature : Android la fabrique sans décoder la photo en grand pour
+    // les fichiers de la galerie ; sinon le navigateur s'en charge.
+    const thumbBlob =
+      (item.nativeUri ? await phoneThumbBlob(item.nativeUri) : null) ??
+      (await makeThumbnail(file, meta.kind))
     const t3 = performance.now()
     logger.info('upload', 'préparation terminée', {
       ...tag,

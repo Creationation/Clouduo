@@ -33,7 +33,11 @@ export function makeThumbnail(file: File, kind: FileKind): Promise<Blob | null> 
 async function buildThumbnail(file: File, kind: FileKind): Promise<Blob | null> {
   try {
     if (kind === 'photo') {
-      const bmp = await createImageBitmap(file)
+      // Décodé directement en petit : une photo de 50 mégapixels décodée en
+      // grand pèse ~200 Mo en mémoire, et 400 à la suite faisaient céder l'app.
+      const bmp = await createImageBitmap(file, { resizeWidth: MAX * 2, resizeQuality: 'medium' }).catch(
+        () => createImageBitmap(file),
+      )
       const blob = drawToWebp(bmp, bmp.width, bmp.height)
       bmp.close()
       return blob

@@ -30,6 +30,7 @@ const Exports = lazy(() => import('./screens/Exports'))
 const Logs = lazy(() => import('./screens/Logs'))
 const Sent = lazy(() => import('./screens/Sent'))
 const FreeSpace = lazy(() => import('./screens/FreeSpace'))
+const PhonePicker = lazy(() => import('./screens/PhonePicker'))
 const Tasks = lazy(() => import('./screens/Tasks'))
 const TaskDetail = lazy(() =>
   import('./screens/Tasks').then((m) => ({ default: m.TaskDetail })),
@@ -91,6 +92,7 @@ function AppRoutes() {
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/sent" element={<Sent />} />
         <Route path="/free" element={<FreeSpace />} />
+        <Route path="/pick" element={<PhonePicker />} />
         <Route path="/tasks/:id" element={<TaskDetail />} />
       </Route>
       {/* Visionneuse plein écran (hors layout) */}

@@ -9,6 +9,7 @@ import QueueList from '../components/QueueList'
 import TransferPanel from '../components/TransferPanel'
 import BackgroundHint from '../components/BackgroundHint'
 import { galleryState, pickOriginals } from '../lib/gallery'
+import { installedVersion } from '../lib/appUpdate'
 import { logger } from '../lib/log'
 import PageHeader from '../components/PageHeader'
 import { Button, Spinner, formatBytes } from '../components/ui'
@@ -39,6 +40,11 @@ export default function Upload() {
   const [ingest, setIngest] = useState<{ done: number; total: number } | null>(null)
   // « Effacer du téléphone après l'envoi » : seulement dans l'app Android.
   const [canClean, setCanClean] = useState(false)
+  // Galerie intégrée : seulement avec l'app 2.4 ou plus (lecture à la demande).
+  const [hasPicker, setHasPicker] = useState(false)
+  useEffect(() => {
+    installedVersion().then((v) => setHasPicker(!!v && v.versionCode >= 11))
+  }, [])
   const [cleanAfter, setCleanAfter] = useState(() => {
     try {
       return localStorage.getItem('bubucloud:cleanAfter') === '1'
@@ -298,6 +304,33 @@ export default function Upload() {
             ? t('upload.none')
             : `${lastAdded.n} ${t('upload.added')} · ${formatBytes(lastAdded.bytes)}`}
         </p>
+      )}
+
+      {/* Galerie intégrée : journées entières, sans limite (app Android) */}
+      {hasPicker && (
+        <button
+          onClick={() =>
+            nav('/pick', {
+              state: {
+                target: {
+                  scope: dest === 'shared' ? 'shared' : 'personal',
+                  sendToUserId: dest === 'send' ? other?.id : undefined,
+                  note: dest === 'send' && note.trim() ? note.trim() : undefined,
+                  cleanAfter: cleanAfter,
+                  label: destButtons.find((d) => d.key === dest)?.label ?? '',
+                },
+              },
+            })
+          }
+          className="picker-cta mt-4 w-full"
+        >
+          <span className="emoji-tile lg tint-violet">📅</span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="block text-base font-extrabold tracking-tight">{t('picker.cta')}</span>
+            <span className="block text-xs font-medium text-[var(--color-muted)]">{t('picker.ctaHint')}</span>
+          </span>
+          <span className="list-chevron">›</span>
+        </button>
       )}
 
       {/* Sélection manuelle: fichiers, dossier (PC), caméra (mobile) */}

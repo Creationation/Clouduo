@@ -10,6 +10,10 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.util.Base64;
+import android.util.Size;
+import java.io.ByteArrayOutputStream;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -143,6 +147,61 @@ public class GalleryPlugin extends Plugin {
             r.put("files", files);
             r.put("originals", withGps);
             call.resolve(r);
+        }).start();
+    }
+
+    /**
+     * Miniatures légères fabriquées par Android (sans décoder la photo en
+     * pleine résolution) : pour la galerie intégrée et pour l'envoi.
+     */
+    @PluginMethod
+    public void thumbs(PluginCall call) {
+        final JSArray uris = call.getArray("uris", new JSArray());
+        final int size = call.getInt("size", 256);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            JSObject none = new JSObject();
+            none.put("thumbs", new JSObject());
+            call.resolve(none);
+            return;
+        }
+        new Thread(() -> {
+            JSObject map = new JSObject();
+            ContentResolver cr = getContext().getContentResolver();
+            for (int i = 0; i < uris.length(); i++) {
+                try {
+                    String u = uris.getString(i);
+                    Bitmap b = cr.loadThumbnail(Uri.parse(u), new Size(size, size), null);
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    b.compress(Bitmap.CompressFormat.JPEG, 78, bos);
+                    b.recycle();
+                    map.put(u, Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+                } catch (Exception ignored) {
+                    // Pas de miniature : l'écran garde un pictogramme.
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("thumbs", map);
+            call.resolve(r);
+        }).start();
+    }
+
+    /**
+     * Prépare UN fichier de la galerie pour l'envoi, au moment où son tour
+     * arrive : copie de l'ORIGINAL (position GPS comprise) dans le cache, lu
+     * ensuite par morceaux (ShareTarget.readChunk) puis effacé. Rien n'est
+     * copié d'avance : 400 photos ne remplissent plus le téléphone.
+     */
+    @PluginMethod
+    public void prepare(PluginCall call) {
+        final String u = call.getString("uri");
+        if (u == null) {
+            call.reject("uri manquante");
+            return;
+        }
+        new Thread(() -> {
+            JSObject f = copyOriginal(Uri.parse(u));
+            if (f == null) call.reject("fichier introuvable sur le téléphone");
+            else call.resolve(f);
         }).start();
     }
 

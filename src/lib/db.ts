@@ -61,6 +61,9 @@ export interface QueueItem {
   /** La ligne `files` obtenue (envoyée ou déjà présente): permet d'ouvrir
    *  le fichier depuis la file pour le retrouver. */
   fileId?: string
+  /** Photo ou vidéo de la galerie du téléphone (MediaStore) : lue seulement
+   *  quand son tour arrive, et relisible après un redémarrage de l'app. */
+  nativeUri?: string
   /** Envoi direct : le destinataire avait déjà ce fichier, rien n'a été proposé. */
   atRecipient?: boolean
   createdAt: number

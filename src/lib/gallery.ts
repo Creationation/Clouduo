@@ -61,6 +61,8 @@ interface GalleryPlugin {
   }>
   trash(o: { items: { uri: string; hash: string; size: number; cloudUrl: string }[] }): Promise<TrashResult>
   countSince(o: { afterId: number }): Promise<{ count: number; maxId: number }>
+  thumbs(o: { uris: string[]; size: number }): Promise<{ thumbs: Record<string, string> }>
+  prepare(o: { uri: string }): Promise<PickedFile>
   exists(o: { uris: string[] }): Promise<{ uris: string[] }>
   addListener(
     e: 'hashProgress' | 'verifyProgress' | 'pickProgress',
@@ -404,6 +406,59 @@ export async function trashVerified(
   const d = await db().catch(() => null)
   if (d) for (const m of trashed) await d.delete('hashes', keyOf(m.local)).catch(() => {})
   return report
+}
+
+/** Toutes les photos et vidéos du téléphone (pour la galerie intégrée). */
+export async function listPhone(): Promise<LocalMedia[]> {
+  const g = gallery()
+  if (!g) return []
+  const all: LocalMedia[] = []
+  for (let offset = 0; ; offset += 500) {
+    const { items } = await g.list({ offset, limit: 500 })
+    all.push(...items)
+    if (items.length < 500) break
+  }
+  return all
+}
+
+/** Miniatures fabriquées par Android (data URL JPEG), sans décoder en grand. */
+export async function phoneThumbs(uris: string[], size = 220): Promise<Record<string, string>> {
+  const g = gallery()
+  if (!g || !uris.length) return {}
+  try {
+    const { thumbs } = await g.thumbs({ uris, size })
+    const out: Record<string, string> = {}
+    for (const [u, b64] of Object.entries(thumbs)) out[u] = `data:image/jpeg;base64,${b64}`
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Lit UN fichier de la galerie au moment de son envoi (original, GPS
+ * compris). Rien n'est lu ni copié d'avance : c'est ce qui permet d'envoyer
+ * des centaines de photos sans saturer le téléphone.
+ */
+export async function loadPhoneFile(uri: string): Promise<File> {
+  const g = gallery()
+  if (!g) throw new Error('application Android requise')
+  const meta = await g.prepare({ uri })
+  const { fetchSharedFile } = await import('./shareTarget')
+  const f = await fetchSharedFile(meta)
+  if (!f) throw new Error('fichier introuvable sur le téléphone')
+  return f
+}
+
+/** Miniature d'un fichier de la galerie, en Blob (pour l'envoi). */
+export async function phoneThumbBlob(uri: string): Promise<Blob | null> {
+  const t = (await phoneThumbs([uri], 512))[uri]
+  if (!t) return null
+  try {
+    return await (await fetch(t)).blob()
+  } catch {
+    return null
+  }
 }
 
 /**
