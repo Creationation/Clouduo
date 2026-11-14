@@ -1277,3 +1277,112 @@ input::placeholder {
 .switch.on::after {
   transform: translateX(1.15rem);
 }
+
+/* Fenetres « Liberer de l'espace » */
+.clean-strip {
+  display: flex;
+  justify-content: center;
+}
+.clean-thumb {
+  display: flex;
+  height: 3.6rem;
+  width: 3.6rem;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  margin-left: -0.7rem;
+  border-radius: 14px;
+  background: var(--seg-bg);
+  border: 3px solid var(--glass-menu-bg);
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.35);
+  font-size: 1.3rem;
+}
+.clean-thumb:first-child {
+  margin-left: 0;
+}
+.clean-thumb img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.clean-more {
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+.clean-points {
+  margin: 0.25rem 0.75rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  border-radius: 16px;
+  padding: 0.8rem 0.9rem;
+  background: var(--seg-bg);
+  font-size: 0.86rem;
+  font-weight: 500;
+  text-align: left;
+}
+.clean-warn {
+  background: rgba(255, 190, 70, 0.14);
+}
+.clean-next {
+  margin: 0.25rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 16px;
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed rgb(var(--accent-rgb) / 0.45);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+}
+.clean-badge {
+  display: inline-flex;
+  height: 4.2rem;
+  width: 4.2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 2rem;
+  font-weight: 800;
+  color: #fff;
+  animation: clean-pop 520ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+.clean-badge.ok {
+  background: linear-gradient(135deg, #3ddc91, #1aa865);
+  box-shadow: 0 12px 28px -10px rgba(26, 168, 101, 0.7);
+}
+.clean-badge.idle {
+  background: var(--seg-bg);
+  color: var(--color-muted);
+}
+@keyframes clean-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+.gps-tag {
+  position: absolute;
+  right: 0.3rem;
+  top: 0.3rem;
+  display: flex;
+  height: 1.3rem;
+  width: 1.3rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  background: rgba(255, 190, 70, 0.95);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* Bandeau de mise a jour de l'application */
+.update-banner {
+  border-radius: 22px;
+  padding: 0.9rem;
+  background: linear-gradient(135deg, rgb(var(--accent-rgb) / 0.12), rgba(122, 92, 255, 0.12)), var(--glass-panel);
+  border: 1px solid rgb(var(--accent-rgb) / 0.25);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
+  animation: toast-in 280ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}

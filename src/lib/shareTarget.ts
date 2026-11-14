@@ -14,6 +14,8 @@ export interface SharedFileMeta {
   name: string
   mime: string
   size: number
+  /** date du fichier (ms), si connue */
+  modified?: number
 }
 
 // 1 Mo par appel: assez gros pour ne pas multiplier les allers-retours,
@@ -101,7 +103,10 @@ export async function fetchSharedFile(
     if (eof || !data) break
   }
   await p.release({ id: meta.id }).catch(() => {})
-  return new File(parts, meta.name, { type: meta.mime })
+  return new File(parts, meta.name, {
+    type: meta.mime,
+    ...(meta.modified ? { lastModified: meta.modified } : {}),
+  })
 }
 
 /** Fichiers déjà en attente au démarrage (partage ayant réveillé l'app). */

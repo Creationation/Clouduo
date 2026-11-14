@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.Intent;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
@@ -27,7 +30,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.UUID;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -61,6 +67,8 @@ public class GalleryPlugin extends Plugin {
     private List<Uri> pendingUris;
     private JSArray pendingRejected;
     private PluginCall pendingPerm;
+    private ActivityResultLauncher<Intent> pickLauncher;
+    private PluginCall pendingPick;
 
     @Override
     public void load() {
@@ -70,20 +78,152 @@ public class GalleryPlugin extends Plugin {
         permLauncher = getBridge().registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(),
                 result -> onPermResult(result));
+        pickLauncher = getBridge().registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> onPicked(result.getResultCode(), result.getData()));
+    }
+
+    // ------------------------------------------------------- choisir à envoyer
+
+    /**
+     * Sélecteur de photos et vidéos à envoyer. Chaque fichier choisi est copié
+     * dans le cache de l'app EN VERSION ORIGINALE (position GPS comprise),
+     * au même endroit que les partages : la page le reprend avec le même
+     * circuit (ShareTarget.readChunk), déjà éprouvé.
+     */
+    @PluginMethod
+    public void pick(PluginCall call) {
+        if (pendingPick != null) {
+            call.reject("sélection déjà en cours");
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        pendingPick = call;
+        try {
+            pickLauncher.launch(i);
+        } catch (Exception e) {
+            pendingPick = null;
+            call.reject(msg(e, "sélecteur indisponible"));
+        }
+    }
+
+    private void onPicked(int code, Intent data) {
+        PluginCall call = pendingPick;
+        pendingPick = null;
+        if (call == null) return;
+        final List<Uri> uris = new ArrayList<>();
+        if (code == Activity.RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                for (int k = 0; k < data.getClipData().getItemCount(); k++) {
+                    uris.add(data.getClipData().getItemAt(k).getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+        }
+        new Thread(() -> {
+            JSArray files = new JSArray();
+            int withGps = 0;
+            for (int k = 0; k < uris.size(); k++) {
+                JSObject f = copyOriginal(uris.get(k));
+                if (f != null) {
+                    files.put(f);
+                    if (f.optBoolean("original")) withGps++;
+                }
+                JSObject p = new JSObject();
+                p.put("done", k + 1);
+                p.put("total", uris.size());
+                notifyListeners("pickProgress", p);
+            }
+            JSObject r = new JSObject();
+            r.put("files", files);
+            r.put("originals", withGps);
+            call.resolve(r);
+        }).start();
+    }
+
+    /** L'URI de la galerie (MediaStore) derrière un document choisi, si possible. */
+    private Uri mediaUriOf(Uri uri) {
+        if (Originals.isMedia(uri)) return uri;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DocumentsContract.isDocumentUri(getContext(), uri)) {
+                Uri m = MediaStore.getMediaUri(getContext(), uri);
+                if (m != null) return m;
+            }
+        } catch (Exception ignored) {
+            // Pas un fichier de la galerie : lecture telle quelle.
+        }
+        return null;
+    }
+
+    private JSObject copyOriginal(Uri uri) {
+        ContentResolver cr = getContext().getContentResolver();
+        String name = "fichier";
+        long modified = 0;
+        try (Cursor c = cr.query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int iName = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int iMod = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                int iDocMod = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                if (iName >= 0 && !c.isNull(iName)) name = c.getString(iName);
+                if (iMod >= 0 && !c.isNull(iMod)) modified = c.getLong(iMod) * 1000;
+                else if (iDocMod >= 0 && !c.isNull(iDocMod)) modified = c.getLong(iDocMod);
+            }
+        } catch (Exception ignored) {
+            // Valeurs par défaut.
+        }
+        String mime = cr.getType(uri);
+        if (mime == null) mime = "application/octet-stream";
+
+        File dir = new File(getContext().getCacheDir(), "share");
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        String id = UUID.randomUUID().toString();
+        File dest = new File(dir, id);
+
+        Uri media = mediaUriOf(uri);
+        InputStream original = media != null ? Originals.openOriginalOnly(getContext(), media) : null;
+        boolean isOriginal = original != null;
+        try (InputStream in = original != null ? original : cr.openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(dest)) {
+            if (in == null) return null;
+            byte[] buf = new byte[256 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            dest.delete();
+            return null;
+        }
+        JSObject f = new JSObject();
+        f.put("id", id);
+        f.put("name", name);
+        f.put("mime", mime);
+        f.put("size", dest.length());
+        f.put("modified", modified);
+        f.put("original", isOriginal);
+        return f;
     }
 
     // ---------------------------------------------------------------- accès
 
     private String[] mediaPermissions() {
         if (Build.VERSION.SDK_INT >= 33) {
-            return new String[] {Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO};
+            return new String[] {
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.ACCESS_MEDIA_LOCATION
+            };
         }
-        return new String[] {Manifest.permission.READ_EXTERNAL_STORAGE};
+        return new String[] {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION};
     }
 
     private String access() {
         boolean all = true;
         for (String p : mediaPermissions()) {
+            if (Manifest.permission.ACCESS_MEDIA_LOCATION.equals(p)) continue;
             if (ContextCompat.checkSelfPermission(getContext(), p) != PackageManager.PERMISSION_GRANTED) all = false;
         }
         if (all) return "granted";
@@ -99,6 +239,7 @@ public class GalleryPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.R);
         r.put("access", access());
+        r.put("location", Originals.canReadLocation(getContext()));
         call.resolve(r);
     }
 
@@ -114,7 +255,8 @@ public class GalleryPlugin extends Plugin {
             perms = new String[] {
                 Manifest.permission.READ_MEDIA_IMAGES,
                 Manifest.permission.READ_MEDIA_VIDEO,
-                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+                Manifest.permission.ACCESS_MEDIA_LOCATION
             };
         }
         permLauncher.launch(perms);
@@ -194,6 +336,69 @@ public class GalleryPlugin extends Plugin {
         }).start();
     }
 
+    /**
+     * Photos et vidéos ajoutées au téléphone depuis la dernière analyse
+     * (identifiant MediaStore plus grand que le dernier vu), et le plus grand
+     * identifiant actuel.
+     */
+    @PluginMethod
+    public void countSince(PluginCall call) {
+        final long after = call.getLong("afterId", 0L);
+        new Thread(() -> {
+            try {
+                ContentResolver cr = getContext().getContentResolver();
+                Uri files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL);
+                String types = MediaStore.Files.FileColumns.MEDIA_TYPE + " IN (?, ?)";
+                String img = String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE);
+                String vid = String.valueOf(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO);
+                long count = 0;
+                long max = 0;
+                try (Cursor c = cr.query(files, new String[] {MediaStore.Files.FileColumns._ID},
+                        MediaStore.Files.FileColumns._ID + " > ? AND " + types,
+                        new String[] {String.valueOf(after), img, vid}, null)) {
+                    if (c != null) count = c.getCount();
+                }
+                Bundle q = new Bundle();
+                q.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, types);
+                q.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, new String[] {img, vid});
+                q.putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, MediaStore.Files.FileColumns._ID + " DESC");
+                q.putInt(ContentResolver.QUERY_ARG_LIMIT, 1);
+                try (Cursor c = cr.query(files, new String[] {MediaStore.Files.FileColumns._ID}, q, null)) {
+                    if (c != null && c.moveToFirst()) max = c.getLong(0);
+                }
+                JSObject r = new JSObject();
+                r.put("count", count);
+                r.put("maxId", max);
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject(msg(e, "comptage impossible"));
+            }
+        }).start();
+    }
+
+    /** Lesquels de ces fichiers existent encore (pas effacés entre-temps). */
+    @PluginMethod
+    public void exists(PluginCall call) {
+        final JSArray uris = call.getArray("uris", new JSArray());
+        new Thread(() -> {
+            JSArray out = new JSArray();
+            ContentResolver cr = getContext().getContentResolver();
+            for (int i = 0; i < uris.length(); i++) {
+                try {
+                    String u = uris.getString(i);
+                    try (Cursor c = cr.query(Uri.parse(u), new String[] {MediaStore.MediaColumns._ID}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) out.put(u);
+                    }
+                } catch (Exception ignored) {
+                    // Introuvable : absent de la réponse.
+                }
+            }
+            JSObject r = new JSObject();
+            r.put("uris", out);
+            call.resolve(r);
+        }).start();
+    }
+
     /** Fichiers du téléphone portant ce nom et cette taille (après un envoi). */
     @PluginMethod
     public void findByNameSize(PluginCall call) {
@@ -247,10 +452,26 @@ public class GalleryPlugin extends Plugin {
         long size;
     }
 
+    /** Empreinte de la lecture normale (position GPS effacée par Android). */
     private Digest sha256(Uri uri) throws Exception {
+        return digest(getContext().getContentResolver().openInputStream(uri));
+    }
+
+    /** Empreinte de l'ORIGINAL (position comprise), null si impossible. */
+    private Digest sha256Original(Uri uri) {
+        InputStream in = Originals.openOriginalOnly(getContext(), uri);
+        if (in == null) return null;
+        try {
+            return digest(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Digest digest(InputStream stream) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         long n = 0;
-        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+        try (InputStream in = stream) {
             if (in == null) throw new Exception("fichier illisible");
             byte[] buf = new byte[1 << 20];
             int r;
@@ -278,9 +499,14 @@ public class GalleryPlugin extends Plugin {
                 try {
                     String u = uris.getString(i);
                     o.put("uri", u);
-                    Digest d = sha256(Uri.parse(u));
+                    Uri uri = Uri.parse(u);
+                    Digest d = sha256(uri);
                     o.put("hash", d.hash);
                     o.put("size", d.size);
+                    // Les photos envoyées avant la correction n'avaient pas leur
+                    // GPS ; celles d'après l'ont. On calcule les deux.
+                    Digest orig = sha256Original(uri);
+                    if (orig != null && !orig.hash.equals(d.hash)) o.put("hashOriginal", orig.hash);
                 } catch (Exception e) {
                     o.put("error", msg(e, "illisible"));
                 }
@@ -344,7 +570,12 @@ public class GalleryPlugin extends Plugin {
                     String expected = it.getString("hash");
                     long size = it.getLong("size");
                     Digest d = sha256(Uri.parse(uri));
-                    if (!expected.equalsIgnoreCase(d.hash) || d.size != size) {
+                    boolean same = expected.equalsIgnoreCase(d.hash);
+                    if (!same) {
+                        Digest orig = sha256Original(Uri.parse(uri));
+                        same = orig != null && expected.equalsIgnoreCase(orig.hash) && orig.size == size;
+                    }
+                    if (!same || d.size != size) {
                         rejected.put(reject(uri, "le fichier du téléphone ne correspond plus à celui du cloud"));
                         continue;
                     }

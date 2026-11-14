@@ -8,7 +8,8 @@ import type { Scope } from '../lib/types'
 import QueueList from '../components/QueueList'
 import TransferPanel from '../components/TransferPanel'
 import BackgroundHint from '../components/BackgroundHint'
-import { galleryState } from '../lib/gallery'
+import { galleryState, pickOriginals } from '../lib/gallery'
+import { logger } from '../lib/log'
 import PageHeader from '../components/PageHeader'
 import { Button, Spinner, formatBytes } from '../components/ui'
 import { useToast } from '../lib/toast'
@@ -109,6 +110,38 @@ export default function Upload() {
     })
     setLastAdded({ n: files.length, bytes: files.reduce((s, f) => s + f.size, 0) })
     setNote('')
+  }
+
+  // Photos et vidéos du téléphone : sélecteur natif qui lit l'ORIGINAL
+  // (position GPS comprise). Sur ordinateur ou ancienne APK, le sélecteur
+  // du navigateur prend le relais.
+  const pickPhotos = async () => {
+    try {
+      const res = await pickOriginals((done, total) => setIngest({ done, total }))
+      if (res === null) {
+        fileInput.current?.click()
+        return
+      }
+      if (!res.files.length) return
+      setIngest({ done: 0, total: res.files.length })
+      const files: File[] = []
+      for (const m of res.files) {
+        const f = await fetchSharedFile(m)
+        if (f) files.push(f)
+        setIngest((p) => (p ? { ...p, done: p.done + 1 } : p))
+      }
+      if (res.originals < res.files.length) {
+        logger.warn('upload', 'photos envoyées sans position GPS', {
+          sansGps: res.files.length - res.originals,
+          total: res.files.length,
+        })
+      }
+      await push(files)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), 'error')
+    } finally {
+      setIngest(null)
+    }
   }
 
   const onDrop = async (e: React.DragEvent) => {
@@ -274,7 +307,11 @@ export default function Upload() {
           { ref: folderInput, emoji: '📁', tint: 'tint-yellow', label: t('upload.folder') },
           { ref: cameraInput, emoji: '📸', tint: 'tint-pink', label: t('upload.camera') },
         ].map((b) => (
-          <button key={b.emoji} onClick={() => b.ref.current?.click()} className="list-row">
+          <button
+            key={b.emoji}
+            onClick={() => (b.ref === fileInput ? void pickPhotos() : b.ref.current?.click())}
+            className="list-row"
+          >
             <span className={`emoji-tile ${b.tint}`}>{b.emoji}</span>
             <span className="flex-1">{b.label}</span>
             <span className="list-chevron">›</span>

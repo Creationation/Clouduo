@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MediaSavePlugin.class);
         registerPlugin(BackgroundWorkPlugin.class);
         registerPlugin(GalleryPlugin.class);
+        registerPlugin(AppUpdatePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

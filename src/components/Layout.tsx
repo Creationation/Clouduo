@@ -8,6 +8,7 @@ import Logo from './Logo'
 import { EmojiTile, type Tint } from './PageHeader'
 import { TransferPill } from './TransferPanel'
 import CleanupPrompter from './CleanupPrompter'
+import UpdateBanner from './UpdateBanner'
 import { onLog, unseenErrorCount } from '../lib/log'
 import InstallPrompt from './InstallPrompt'
 import { pendingShared, onShared } from '../lib/shareTarget'
@@ -179,6 +180,11 @@ export default function Layout() {
         <main className="flex-1 overflow-y-auto overflow-x-hidden">
           {/* La clé de route relance l'animation d'entrée à chaque écran. */}
           <div key={loc.pathname} className="page-in pb-28 md:pb-8">
+            {!hideBar && (
+              <div className="mx-auto max-w-2xl px-4 pt-3">
+                <UpdateBanner />
+              </div>
+            )}
             <Outlet />
           </div>
         </main>

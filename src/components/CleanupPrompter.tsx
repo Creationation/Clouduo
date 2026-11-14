@@ -7,6 +7,8 @@ import { fmtBytes } from '../lib/speed'
 import BottomSheet from './BottomSheet'
 import { EmojiTile } from './PageHeader'
 import { Button, Spinner } from './ui'
+import { CleanResultSheet } from './CleanSheets'
+import type { CleanReport } from '../lib/gallery'
 
 /** Message lisible pour le résultat d'un effacement sur le téléphone. */
 export function outcomeText(o: CleanOutcome, t: (k: never) => string): { text: string; kind: 'success' | 'info' | 'error' } {
@@ -32,6 +34,7 @@ export default function CleanupPrompter() {
   const [task, setTask] = useState<Task | null>(null)
   const [busy, setBusy] = useState(false)
   const [wake, setWake] = useState(0)
+  const [result, setResult] = useState<CleanReport | null>(null)
 
   useEffect(() => {
     if (task) return
@@ -50,7 +53,7 @@ export default function CleanupPrompter() {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
 
-  if (!task) return null
+  if (!task) return result ? <CleanResultSheet report={result} onClose={() => setResult(null)} /> : null
   const c = taskCounts(task)
 
   const later = async () => {
@@ -61,8 +64,11 @@ export default function CleanupPrompter() {
     setBusy(true)
     try {
       const o = await cleanTaskFromPhone(task)
-      const m = outcomeText(o, t as never)
-      toast(m.text, m.kind, 8000)
+      if (o.kind === 'done') setResult(o.report)
+      else {
+        const m = outcomeText(o, t as never)
+        toast(m.text, m.kind, 8000)
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
     } finally {

@@ -110,7 +110,8 @@ public class ShareTargetPlugin extends Plugin {
         if (!dir.exists() && !dir.mkdirs()) return null;
         File dest = new File(dir, id);
 
-        try (InputStream in = cr.openInputStream(uri);
+        // Original avec sa position GPS si l'autorisation est donnée.
+        try (InputStream in = Originals.open(getContext(), uri);
              FileOutputStream out = new FileOutputStream(dest)) {
             if (in == null) return null;
             byte[] buf = new byte[64 * 1024];

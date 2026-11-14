@@ -27,6 +27,8 @@ import { IconChevron } from '../components/icons'
 import FileChoiceSheet from '../components/FileChoiceSheet'
 import { cleanTaskFromPhone } from '../lib/cleanTask'
 import { outcomeText } from '../components/CleanupPrompter'
+import { CleanResultSheet } from '../components/CleanSheets'
+import type { CleanReport } from '../lib/gallery'
 import { gallery } from '../lib/gallery'
 import type { FileRow, Scope } from '../lib/types'
 
@@ -257,6 +259,7 @@ export function TaskDetail() {
   const [filter, setFilter] = useState<ItemFilter>('all')
   const [toPick, setToPick] = useState<string[]>([])
   const [cleaning, setCleaning] = useState(false)
+  const [cleanResult, setCleanResult] = useState<CleanReport | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const locale = lang === 'de' ? 'de-AT' : 'fr-FR'
 
@@ -457,8 +460,11 @@ export function TaskDetail() {
                 setCleaning(true)
                 try {
                   const o = await cleanTaskFromPhone(task)
-                  const m = outcomeText(o, t as never)
-                  toast(m.text, m.kind, 8000)
+                  if (o.kind === 'done') setCleanResult(o.report)
+                  else {
+                    const m = outcomeText(o, t as never)
+                    toast(m.text, m.kind, 8000)
+                  }
                 } catch (e) {
                   toast(e instanceof Error ? e.message : String(e), 'error')
                 } finally {
@@ -579,6 +585,8 @@ export function TaskDetail() {
         }
         hint={choice && reasonOf(choice) ? `${ICON[choice.kind]} ${reasonOf(choice)}` : undefined}
       />
+
+      <CleanResultSheet report={cleanResult} onClose={() => setCleanResult(null)} />
 
       <input
         ref={picker}

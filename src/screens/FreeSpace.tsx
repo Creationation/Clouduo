@@ -5,7 +5,10 @@ import { signBatch } from '../lib/urls'
 import {
   askGalleryAccess,
   galleryState,
+  loadSavedScan,
   scanPhone,
+  whatsNew,
+  type SavedScan,
   trashVerified,
   type CleanReport,
   type GalleryState,
@@ -13,9 +16,11 @@ import {
   type ScanProgress,
 } from '../lib/gallery'
 import { fmtBytes } from '../lib/speed'
+import { demoActive } from '../lib/demo'
 import PageHeader, { EmojiTile } from '../components/PageHeader'
 import { Button, Spinner } from '../components/ui'
 import { IconCheck } from '../components/icons'
+import { CleanConfirmSheet, CleanResultSheet } from '../components/CleanSheets'
 
 type Phase = 'idle' | 'scanning' | 'ready' | 'verifying' | 'done'
 const MAX_BATCH = 300
@@ -41,9 +46,55 @@ export default function FreeSpace() {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [report, setReport] = useState<CleanReport | null>(null)
+  const [confirming, setConfirming] = useState<Match[] | null>(null)
+  const [showResult, setShowResult] = useState(false)
+  // Liste mémorisée de la dernière analyse, et ce qui est nouveau depuis.
+  const [saved, setSaved] = useState<SavedScan | null>(null)
+  const [news, setNews] = useState<{ phone: number; cloud: number } | null>(null)
+  const [loadingSaved, setLoadingSaved] = useState(true)
 
   useEffect(() => {
     galleryState().then(setState)
+  }, [])
+
+  const refreshSaved = async () => {
+    const res = await loadSavedScan().catch(() => null)
+    if (res) {
+      setSaved(res.scan)
+      setMatches(res.matches)
+      setScanned(res.scan.scanned)
+      setPhase((ph) => (ph === 'idle' ? 'ready' : ph))
+      const keys = res.matches.map((m) => m.cloud.thumb_key).filter(Boolean) as string[]
+      if (keys.length) signBatch(keys).then(setThumbs).catch(() => {})
+      setNews(await whatsNew(res.scan).catch(() => ({ phone: 0, cloud: 0 })))
+    }
+    setLoadingSaved(false)
+  }
+
+  // Dès que l'accès est là : on recharge la liste mémorisée, sans rien analyser.
+  useEffect(() => {
+    if (state === 'granted' || state === 'partial') void refreshSaved()
+    else if (state !== null) setLoadingSaved(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state])
+
+  // Aperçu des fenêtres en mode démo local (?demo&preview=confirm|result).
+  useEffect(() => {
+    if (!demoActive) return
+    const pv = new URLSearchParams(window.location.search).get('preview')
+    if (!pv) return
+    const fake: Match[] = Array.from({ length: 9 }, (_, i) => ({
+      local: { uri: `u${i}`, id: i, kind: i % 4 === 0 ? 'video' : 'photo', name: `IMG_${i}.jpg`, size: 2.4e6 + i * 4e5, mime: '', taken: Date.now(), modified: 0 },
+      hash: `h${i}`,
+      cloud: { thumb_key: `thumb/${i + 1}`, r2_key: '' } as never,
+      gpsLost: i === 2 || i === 5,
+    }))
+    signBatch(fake.map((m) => m.cloud.thumb_key as string)).then(setThumbs).catch(() => {})
+    if (pv === 'confirm') setConfirming(fake)
+    else {
+      setReport({ confirmed: true, trashed: fake.slice(0, 8), missed: [], rejected: [{ uri: 'u8', reason: 'original du cloud absent ou de taille différente', match: fake[8] }], bytes: 2.9e7 })
+      setShowResult(true)
+    }
   }, [])
 
   const scan = async () => {
@@ -55,6 +106,9 @@ export default function FreeSpace() {
       setScanned(res.scanned)
       setPicked(new Set())
       setPhase('ready')
+      const after = await loadSavedScan().catch(() => null)
+      if (after) setSaved(after.scan)
+      setNews({ phone: 0, cloud: 0 })
       const keys = res.matches.map((m) => m.cloud.thumb_key).filter(Boolean) as string[]
       if (keys.length) signBatch(keys).then(setThumbs).catch(() => {})
     } catch (e) {
@@ -71,6 +125,7 @@ export default function FreeSpace() {
     try {
       const r = await trashVerified(chosen, (done, total) => setVerify({ done, total }))
       setReport(r)
+      setShowResult(true)
       const gone = new Set(r.trashed.map((m) => m.local.uri))
       setMatches((prev) => prev.filter((m) => !gone.has(m.local.uri)))
       setPicked(new Set())
@@ -83,17 +138,30 @@ export default function FreeSpace() {
     }
   }
 
-  const days = useMemo(() => {
-    const map = new Map<string, Match[]>()
-    for (const m of matches) {
-      const ts = m.local.taken || m.local.modified
-      const d = new Date(ts)
-      const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-      if (!map.has(k)) map.set(k, [])
-      map.get(k)!.push(m)
+  // Deux parties : ce qui vient d'entrer dans la liste (dernière mise à
+  // jour) et ce qui y était déjà.
+  const sections = useMemo(() => {
+    const byDay = (list: Match[]) => {
+      const map = new Map<string, Match[]>()
+      for (const m of list) {
+        const d = new Date(m.local.taken || m.local.modified)
+        const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+        if (!map.has(k)) map.set(k, [])
+        map.get(k)!.push(m)
+      }
+      return [...map.values()]
     }
-    return [...map.values()]
-  }, [matches])
+    const prev = saved?.prevAt ?? 0
+    if (!prev) return [{ key: 'all', title: '', days: byDay(matches) }]
+    const fresh = matches.filter((m) => (m.foundAt ?? 0) > prev)
+    const old = matches.filter((m) => (m.foundAt ?? 0) <= prev)
+    return [
+      ...(fresh.length ? [{ key: 'new', title: 'new', days: byDay(fresh) }] : []),
+      ...(old.length ? [{ key: 'old', title: 'old', days: byDay(old) }] : []),
+    ]
+  }, [matches, saved])
+  const when = (ts: number) =>
+    new Date(ts).toLocaleString(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 
   const chosen = matches.filter((m) => picked.has(m.local.uri))
   const chosenBytes = chosen.reduce((a, m) => a + m.local.size, 0)
@@ -192,43 +260,38 @@ export default function FreeSpace() {
             </div>
           )}
 
-          {(phase === 'idle' || phase === 'done') && (
+          {phase !== 'scanning' && !loadingSaved && !saved && (
             <Button onClick={() => void scan()} className="mb-4 w-full py-3">
-              🔍 {phase === 'done' ? t('free.rescan') : t('free.scan')}
+              🔍 {t('free.scan')}
             </Button>
           )}
 
-          {/* Résultat d'un effacement */}
-          {report && (
+          {phase !== 'scanning' && saved && (
             <div className="glass mb-4 rounded-[22px] p-4">
-              {report.trashed.length > 0 ? (
-                <p className="text-base font-bold text-[var(--color-success)]">
-                  ✅ {report.trashed.length} {t('free.doneTrashed')} · {fmtBytes(report.bytes)}
-                </p>
-              ) : (
-                <p className="text-base font-bold">{report.confirmed ? t('free.nothingDone') : t('free.cancelled')}</p>
-              )}
-              {report.trashed.length > 0 && (
-                <p className="mt-1 text-sm font-medium text-[var(--color-muted)]">{t('free.doneHint')}</p>
-              )}
-              {report.rejected.length > 0 && (
-                <div className="mt-3">
-                  <p className="text-sm font-bold text-[var(--color-warning)]">
-                    🛡️ {report.rejected.length} {t('free.rejected')}
+              <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-muted)]">
+                {t('free.lastScan')}
+              </p>
+              <p className="text-base font-extrabold tracking-tight">
+                {when(saved.at)} · {saved.scanned} {t('free.scanned')}
+              </p>
+              {news && news.phone + news.cloud > 0 ? (
+                <>
+                  <p className="mt-2 text-sm font-semibold text-[var(--color-accent)]">
+                    🆕{' '}
+                    {[
+                      news.phone ? `${news.phone} ${t('free.newPhone')}` : '',
+                      news.cloud ? `${news.cloud} ${t('free.newCloud')}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </p>
-                  <ul className="mt-1 space-y-0.5 text-xs font-medium text-[var(--color-muted)]">
-                    {report.rejected.slice(0, 8).map((r) => (
-                      <li key={r.uri}>
-                        {r.match?.local.name ?? '?'} · {r.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {report.missed.length > 0 && (
-                <p className="mt-2 text-sm font-medium text-[var(--color-warning)]">
-                  ⚠️ {report.missed.length} {t('free.missed')}
-                </p>
+                  <Button onClick={() => void scan()} disabled={phase === 'verifying'} className="mt-3 w-full py-3">
+                    🔄 {t('free.update')}
+                  </Button>
+                  <p className="mt-2 text-center text-[11px] font-medium text-[var(--color-muted)]">{t('free.updateHint')}</p>
+                </>
+              ) : (
+                <p className="mt-2 text-sm font-semibold text-[var(--color-success)]">✓ {t('free.upToDate')}</p>
               )}
             </div>
           )}
@@ -244,6 +307,11 @@ export default function FreeSpace() {
                   <p className="text-sm font-medium text-[var(--color-muted)]">
                     {fmtBytes(matches.reduce((a, m) => a + m.local.size, 0))} · {scanned} {t('free.scanned')}
                   </p>
+                  {matches.some((m) => m.gpsLost) && (
+                    <p className="mt-1 text-xs font-semibold text-[var(--color-warning)]">
+                      📍 {matches.filter((m) => m.gpsLost).length} {t('clean.noGps')}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -258,7 +326,13 @@ export default function FreeSpace() {
                 </div>
               )}
 
-              {days.map((list) => {
+              {sections.map((sec) => (
+                <div key={sec.key}>
+                  {sec.title === 'new' && (
+                    <p className="section-label">🆕 {t('free.sectionNew')} {when(saved?.at ?? 0)}</p>
+                  )}
+                  {sec.title === 'old' && <p className="section-label">{t('free.sectionOld')}</p>}
+              {sec.days.map((list) => {
                 const allOn = list.every((m) => picked.has(m.local.uri))
                 return (
                   <div key={list[0].local.uri} className="mb-5">
@@ -291,6 +365,11 @@ export default function FreeSpace() {
                               </span>
                             )}
                             {on && <span className="tile-selected" />}
+                            {m.gpsLost && (
+                              <span className="gps-tag" title={t('clean.noGpsOne')}>
+                                📍
+                              </span>
+                            )}
                             <span className={`sel-dot sel-dot-tile ${on ? 'on' : ''}`}>
                               <IconCheck size={13} />
                             </span>
@@ -301,6 +380,8 @@ export default function FreeSpace() {
                   </div>
                 )
               })}
+                </div>
+              ))}
 
               {matches.length > 0 && (
                 <div className="sticky bottom-24 z-30 mt-2 md:bottom-4">
@@ -318,7 +399,7 @@ export default function FreeSpace() {
                         </div>
                       </div>
                     ) : (
-                      <Button onClick={() => void clean()} disabled={!chosen.length} variant="danger" className="w-full py-3">
+                      <Button onClick={() => setConfirming(chosen)} disabled={!chosen.length} variant="danger" className="w-full py-3">
                         🧹 {t('free.clean')} {chosen.length} · {fmtBytes(chosenBytes)}
                       </Button>
                     )}
@@ -329,6 +410,18 @@ export default function FreeSpace() {
           )}
         </>
       )}
+
+      <CleanConfirmSheet
+        matches={confirming}
+        thumbs={thumbs}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          setConfirming(null)
+          // La feuille se referme avant la fenêtre d'Android : pas de saut.
+          window.setTimeout(() => void clean(), 220)
+        }}
+      />
+      <CleanResultSheet report={showResult ? report : null} onClose={() => setShowResult(false)} />
     </div>
   )
 }

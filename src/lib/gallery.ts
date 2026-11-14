@@ -40,15 +40,30 @@ interface TrashResult {
   rejected: { uri: string; reason: string }[]
 }
 
+export interface PickedFile {
+  id: string
+  name: string
+  mime: string
+  size: number
+  modified: number
+  /** vrai si c'est l'original (position GPS comprise) */
+  original: boolean
+}
+
 interface GalleryPlugin {
-  status(): Promise<{ supported: boolean; access: 'granted' | 'partial' | 'denied' }>
+  pick(): Promise<{ files: PickedFile[]; originals: number }>
+  status(): Promise<{ supported: boolean; access: 'granted' | 'partial' | 'denied'; location?: boolean }>
   requestAccess(): Promise<{ supported: boolean; access: 'granted' | 'partial' | 'denied' }>
   list(o: { offset: number; limit: number }): Promise<{ items: LocalMedia[] }>
   findByNameSize(o: { items: { key: string; name: string; size: number }[] }): Promise<{ items: { key: string; uri: string }[] }>
-  hash(o: { uris: string[] }): Promise<{ items: { uri: string; hash?: string; size?: number; error?: string }[] }>
+  hash(o: { uris: string[] }): Promise<{
+    items: { uri: string; hash?: string; hashOriginal?: string; size?: number; error?: string }[]
+  }>
   trash(o: { items: { uri: string; hash: string; size: number; cloudUrl: string }[] }): Promise<TrashResult>
+  countSince(o: { afterId: number }): Promise<{ count: number; maxId: number }>
+  exists(o: { uris: string[] }): Promise<{ uris: string[] }>
   addListener(
-    e: 'hashProgress' | 'verifyProgress',
+    e: 'hashProgress' | 'verifyProgress' | 'pickProgress',
     cb: (p: { done: number; total: number }) => void,
   ): Promise<{ remove: () => Promise<void> }>
 }
@@ -94,6 +109,7 @@ export async function askGalleryAccess(): Promise<GalleryState> {
 
 export interface CloudIndex {
   byHash: Map<string, FileRow>
+  byId: Map<string, FileRow>
   sizes: Set<number>
 }
 
@@ -101,6 +117,7 @@ export async function cloudIndex(): Promise<CloudIndex> {
   const { data: s } = await supabase.auth.getSession()
   const me = s.session?.user.id
   const byHash = new Map<string, FileRow>()
+  const byId = new Map<string, FileRow>()
   const sizes = new Set<number>()
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase
@@ -116,11 +133,12 @@ export async function cloudIndex(): Promise<CloudIndex> {
       // ce n'est PAS une sauvegarde, on l'ignore.
       if (r.owner_id !== me && r.scope !== 'shared') continue
       byHash.set(r.content_hash as string, r)
+      byId.set(r.id, r)
       sizes.add(r.size_bytes)
     }
     if (rows.length < 1000) break
   }
-  return { byHash, sizes }
+  return { byHash, byId, sizes }
 }
 
 // --- Cache des empreintes du téléphone ---------------------------------------
@@ -128,9 +146,11 @@ export async function cloudIndex(): Promise<CloudIndex> {
 let dbp: Promise<IDBPDatabase> | null = null
 function db() {
   if (!dbp) {
-    dbp = openDB('bubucloud-gallery', 1, {
-      upgrade(d) {
-        d.createObjectStore('hashes')
+    dbp = openDB('bubucloud-gallery', 2, {
+      upgrade(d, old) {
+        if (old < 1) d.createObjectStore('hashes')
+        // v2 : la liste de la dernière analyse (sur l'appareil, rien dans Supabase).
+        if (!d.objectStoreNames.contains('state')) d.createObjectStore('state')
       },
     })
   }
@@ -141,14 +161,16 @@ const keyOf = (m: Pick<LocalMedia, 'id' | 'size' | 'modified'>) => `${m.id}|${m.
 async function hashAll(
   items: LocalMedia[],
   onProgress?: (done: number, total: number) => void,
-): Promise<Map<string, string>> {
+): Promise<Map<string, Hashes>> {
   const g = gallery()!
-  const out = new Map<string, string>()
+  const out = new Map<string, Hashes>()
   const todo: LocalMedia[] = []
   const d = await db().catch(() => null)
   for (const m of items) {
-    const h = d ? ((await d.get('hashes', keyOf(m)).catch(() => undefined)) as string | undefined) : undefined
-    if (h) out.set(m.uri, h)
+    // Ancien cache (une seule empreinte, chaîne) : on recalcule pour avoir
+    // aussi celle de l'original.
+    const h = d ? ((await d.get('hashes', keyOf(m)).catch(() => undefined)) as Hashes | string | undefined) : undefined
+    if (h && typeof h === 'object') out.set(m.uri, h)
     else todo.push(m)
   }
   let done = items.length - todo.length
@@ -162,8 +184,9 @@ async function hashAll(
       // Le fichier a changé de taille entre la liste et la lecture : on ne
       // lui fait pas confiance.
       if (r.size !== m.size) continue
-      out.set(m.uri, r.hash)
-      if (d) await d.put('hashes', r.hash, keyOf(m)).catch(() => {})
+      const v: Hashes = { h: r.hash, ho: r.hashOriginal }
+      out.set(m.uri, v)
+      if (d) await d.put('hashes', v, keyOf(m)).catch(() => {})
     }
     done += chunk.length
     onProgress?.(done, items.length)
@@ -177,6 +200,89 @@ export interface Match {
   local: LocalMedia
   hash: string
   cloud: FileRow
+  /** La copie du cloud n'a pas la position GPS de l'original (envoyée avant
+   *  la correction de 2.2) : effacer le téléphone perdrait ce lieu. */
+  gpsLost: boolean
+  /** Quand ce fichier est entré dans la liste (analyse ou mise à jour). */
+  foundAt?: number
+}
+
+// --- Liste mémorisée -----------------------------------------------------------
+//
+// La liste de la dernière analyse est gardée sur l'appareil. On ne repart
+// jamais de zéro : une « mise à jour » ne relit que les photos nouvelles
+// (les autres ont leur empreinte en cache) et confronte le tout à l'état
+// actuel du cloud. Le bouton n'apparaît que s'il y a du nouveau.
+
+interface SavedMatch {
+  local: LocalMedia
+  hash: string
+  cloudId: string
+  gpsLost: boolean
+  foundAt: number
+}
+
+export interface SavedScan {
+  at: number
+  /** analyse précédente (pour distinguer les nouveautés) */
+  prevAt: number
+  maxId: number
+  scanned: number
+  matches: SavedMatch[]
+}
+
+async function saveScan(scan: SavedScan) {
+  const d = await db().catch(() => null)
+  if (d) await d.put('state', scan, 'last').catch(() => {})
+}
+
+async function readScan(): Promise<SavedScan | null> {
+  const d = await db().catch(() => null)
+  if (!d) return null
+  return ((await d.get('state', 'last').catch(() => undefined)) as SavedScan | undefined) ?? null
+}
+
+/** La liste mémorisée, nettoyée : fichiers encore sur le téléphone ET au cloud. */
+export async function loadSavedScan(): Promise<{ scan: SavedScan; matches: Match[] } | null> {
+  const g = gallery()
+  const scan = await readScan()
+  if (!g || !scan) return null
+  const idx = await cloudIndex()
+  const alive = new Set((await g.exists({ uris: scan.matches.map((m) => m.local.uri) }).catch(() => ({ uris: [] as string[] }))).uris)
+  const matches: Match[] = []
+  for (const m of scan.matches) {
+    const cloud = idx.byId.get(m.cloudId)
+    if (!cloud || cloud.content_hash !== m.hash || !alive.has(m.local.uri)) continue
+    matches.push({ local: m.local, hash: m.hash, cloud, gpsLost: m.gpsLost, foundAt: m.foundAt })
+  }
+  return { scan, matches }
+}
+
+/** Ce qui est nouveau depuis la dernière analyse, côté téléphone et côté cloud. */
+export async function whatsNew(scan: SavedScan): Promise<{ phone: number; cloud: number }> {
+  const g = gallery()
+  if (!g) return { phone: 0, cloud: 0 }
+  const phone = (await g.countSince({ afterId: scan.maxId }).catch(() => ({ count: 0 }))).count
+  const { count } = await supabase
+    .from('files')
+    .select('id', { count: 'exact', head: true })
+    .is('deleted_at', null)
+    .gt('created_at', new Date(scan.at).toISOString())
+  return { phone, cloud: count ?? 0 }
+}
+
+/** Retire de la liste mémorisée les fichiers effacés du téléphone. */
+export async function forgetFromScan(uris: string[]) {
+  const scan = await readScan()
+  if (!scan) return
+  const gone = new Set(uris)
+  scan.matches = scan.matches.filter((m) => !gone.has(m.local.uri))
+  await saveScan(scan)
+}
+
+interface Hashes {
+  h: string
+  ho?: string
 }
 
 export interface ScanProgress {
@@ -190,6 +296,8 @@ export async function scanPhone(onProgress: (p: ScanProgress) => void): Promise<
   if (!g) throw new Error('application Android requise')
   onProgress({ step: 'cloud', done: 0, total: 0 })
   const idx = await cloudIndex()
+  const before = await readScan()
+  const g2 = g
   const all: LocalMedia[] = []
   for (let offset = 0; ; offset += 500) {
     const { items } = await g.list({ offset, limit: 500 })
@@ -204,9 +312,40 @@ export async function scanPhone(onProgress: (p: ScanProgress) => void): Promise<
   const matches: Match[] = []
   for (const m of candidates) {
     const h = hashes.get(m.uri)
-    const cloud = h ? idx.byHash.get(h) : undefined
-    if (h && cloud && cloud.size_bytes === m.size) matches.push({ local: m, hash: h, cloud })
+    if (!h) continue
+    // L'original (avec GPS) d'abord ; sinon la lecture sans GPS (envois
+    // faits avant la correction).
+    const viaOriginal = h.ho ? idx.byHash.get(h.ho) : undefined
+    const viaPlain = idx.byHash.get(h.h)
+    const cloud = viaOriginal ?? viaPlain
+    if (!cloud || cloud.size_bytes !== m.size) continue
+    matches.push({
+      local: m,
+      hash: viaOriginal ? (h.ho as string) : h.h,
+      cloud,
+      gpsLost: !viaOriginal && !!h.ho && h.ho !== h.h,
+    })
   }
+  // Ce qui était déjà dans la liste garde sa date d'entrée ; le reste est
+  // marqué « nouveau » pour cette mise à jour.
+  const now = Date.now()
+  const known = new Map((before?.matches ?? []).map((m) => [m.local.uri, m.foundAt]))
+  for (const m of matches) m.foundAt = known.get(m.local.uri) ?? now
+  const maxId = all.reduce((a, m) => Math.max(a, m.id), 0) ||
+    (await g2.countSince({ afterId: 0 }).catch(() => ({ maxId: 0 }))).maxId
+  await saveScan({
+    at: now,
+    prevAt: before?.at ?? 0,
+    maxId,
+    scanned: all.length,
+    matches: matches.map((m) => ({
+      local: m.local,
+      hash: m.hash,
+      cloudId: m.cloud.id,
+      gpsLost: m.gpsLost,
+      foundAt: m.foundAt as number,
+    })),
+  })
   return { matches, scanned: all.length }
 }
 
@@ -259,11 +398,41 @@ export async function trashVerified(
       nonEffaces: report.missed.length,
     })
   }
+  await forgetFromScan(trashed.map((m) => m.local.uri))
   // Ces fichiers n'existent plus côté téléphone : leur empreinte en cache ne
   // sert plus.
   const d = await db().catch(() => null)
   if (d) for (const m of trashed) await d.delete('hashes', keyOf(m.local)).catch(() => {})
   return report
+}
+
+/**
+ * Choisir des photos et vidéos à envoyer, en VERSION ORIGINALE (position GPS
+ * comprise). Rend des fichiers prêts pour la file d'envoi, ou null si le
+ * sélecteur natif n'existe pas (site sur ordinateur, APK avant 2.2).
+ */
+export async function pickOriginals(
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ files: PickedFile[]; originals: number } | null> {
+  const g = gallery()
+  if (!g) return null
+  try {
+    const s = await g.status()
+    // La position GPS demande l'autorisation « photos » ; on la propose une fois.
+    if (!s.location) await g.requestAccess().catch(() => null)
+  } catch {
+    return null // APK sans le module
+  }
+  const sub = onProgress ? await g.addListener('pickProgress', (p) => onProgress(p.done, p.total)).catch(() => null) : null
+  try {
+    return await g.pick()
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e)
+    if (/not implemented|unimplemented|not available/i.test(m)) return null
+    throw e
+  } finally {
+    void sub?.remove().catch(() => {})
+  }
 }
 
 /**
@@ -297,8 +466,11 @@ export async function matchesForUpload(
   for (const s of wanted) {
     for (const uri of found.get(s.hash) ?? []) {
       const h = hashOf.get(uri)
-      if (!h || h.hash !== s.hash || h.size !== s.size) continue
+      if (!h || h.size !== s.size) continue
+      const viaOriginal = h.hashOriginal === s.hash
+      if (h.hash !== s.hash && !viaOriginal) continue
       out.push({
+        gpsLost: !viaOriginal && !!h.hashOriginal && h.hashOriginal !== h.hash,
         local: { uri, id: 0, kind: 'photo', name: s.name, size: s.size, mime: '', taken: 0, modified: 0 },
         hash: s.hash,
         cloud: idx.byHash.get(s.hash) as FileRow,
