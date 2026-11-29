@@ -68,5 +68,18 @@ export function errorText(e: unknown): string {
       ? `${e.name}: ${e.message}`
       : e.message
   }
+  // Les erreurs de la base (Supabase) sont de simples objets {message, code,
+  // details}: String() les affichait « [object Object] » (29/11), sans rien
+  // dire de la cause. On montre leur message, avec le code s'il existe.
+  if (e && typeof e === 'object') {
+    const o = e as { message?: unknown; code?: unknown; details?: unknown }
+    const m = typeof o.message === 'string' && o.message ? o.message : ''
+    if (m) return o.code ? `${m} (${String(o.code)})` : m
+    try {
+      return JSON.stringify(e).slice(0, 200)
+    } catch {
+      /* objet circulaire : on retombe sur String() */
+    }
+  }
   return String(e)
 }
