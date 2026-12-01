@@ -165,6 +165,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         itemsRef.current = items
         rerender()
         pump()
+        // 30/11 (Vesna) : vingt lignes rouges « fichier introuvable » pour des
+        // vidéos déjà arrivées, resélectionnées entre-temps. On vérifie dans
+        // le cloud avant de lui demander quoi que ce soit.
+        void settleFromCloud()
       })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -189,6 +193,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   // Fin d'un fichier (réussi, déjà présent ou en échec) : on le note dans
   // l'historique des tâches et on oublie sa mesure de débit.
   const finishTracking = (item: QueueItem) => {
+    if (isFinished(item.status)) settleTwins(item)
     if (item.status === 'done' || item.status === 'dedup' || item.status === 'error') {
       clearMeter(item.id)
       markTaskItem(item.id, {
@@ -198,6 +203,109 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         error: item.status === 'error' ? item.error : undefined,
       })
     }
+  }
+
+  // Le même fichier, même destination, resté en erreur sur une autre ligne
+  // (resélectionné depuis la galerie, date différente) : il est arrivé, la
+  // vieille ligne rouge n'a plus de raison d'être.
+  const markArrived = (it: QueueItem, fileId: string | undefined) => {
+    it.status = 'dedup'
+    it.error = undefined
+    it.fileId = fileId
+    it.file = undefined
+    retries.current.delete(it.id)
+    clearMeter(it.id)
+    dropBlob(it.id).catch(() => {})
+    markTaskItem(it.id, { status: 'dedup', fileId, error: undefined })
+    persist(it)
+  }
+
+  const settleTwins = (done: QueueItem) => {
+    let changed = false
+    for (const it of itemsRef.current) {
+      if (it === done || it.status !== 'error') continue
+      if (it.name !== done.name || it.size !== done.size || it.scope !== done.scope) continue
+      if ((it.sendToUserId ?? '') !== (done.sendToUserId ?? '')) continue
+      markArrived(it, done.fileId)
+      changed = true
+    }
+    if (changed) rerender()
+  }
+
+  // Envois personnels ou partagés en erreur sans leurs octets : si le même
+  // fichier (nom + taille) est déjà dans le cloud, c'est fini, pas d'erreur.
+  const settleFromCloud = async () => {
+    const lost = itemsRef.current.filter(
+      (i) => i.status === 'error' && !i.file && !i.nativeUri && !i.sendToUserId,
+    )
+    if (!lost.length) return
+    try {
+      const { data: auth } = await supabase.auth.getSession()
+      const me = auth.session?.user.id
+      if (!me) return
+      const names = [...new Set(lost.map((i) => i.name))]
+      let changed = false
+      for (let k = 0; k < names.length; k += 100) {
+        const { data } = await supabase
+          .from('files')
+          .select('id,name,size_bytes,scope')
+          .eq('owner_id', me)
+          .is('deleted_at', null)
+          .in('name', names.slice(k, k + 100))
+        for (const row of (data ?? []) as { id: string; name: string; size_bytes: number; scope: Scope }[]) {
+          for (const it of lost) {
+            if (it.status === 'error' && it.name === row.name && it.size === row.size_bytes && it.scope === row.scope) {
+              markArrived(it, row.id)
+              changed = true
+            }
+          }
+        }
+      }
+      if (changed) {
+        logger.info('upload', 'erreurs déjà arrivées dans le cloud, effacées', { n: lost.filter((i) => i.status === 'dedup').length })
+        rerender()
+      }
+    } catch {
+      /* hors ligne : on réessaiera au prochain démarrage */
+    }
+  }
+
+  // « Erneut » sur une ligne dont l'app a perdu le fichier : réessayer tel
+  // quel échouait aussitôt (« abandon, 0 essai »). On ouvre le sélecteur ;
+  // tous les fichiers perdus qu'il contient reprennent à leur place.
+  const reselect = (item: QueueItem) => {
+    const lost = itemsRef.current.filter((i) => i.status === 'error' && !i.file && !i.nativeUri)
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.multiple = true
+    if (item.kind === 'video') input.accept = 'video/*'
+    else if (item.kind === 'photo') input.accept = 'image/*'
+    input.onchange = () => {
+      const files = Array.from(input.files ?? [])
+      if (!files.length) return
+      const groups = new Map<string, { opts: AddOptions; files: File[] }>()
+      let matched = 0
+      for (const f of files) {
+        const it = lost.find((i) => i.name === f.name && i.size === f.size)
+        if (!it) continue
+        matched++
+        const g = `${it.scope}|${it.sendToUserId ?? ''}|${it.folderId ?? ''}`
+        if (!groups.has(g))
+          groups.set(g, {
+            opts: { scope: it.scope, folderId: it.folderId, sendToUserId: it.sendToUserId, note: it.note, reuse: new Map() },
+            files: [],
+          })
+        const grp = groups.get(g)!
+        grp.files.push(f)
+        grp.opts.reuse!.set(`${f.name}|${f.size}`, it.id)
+      }
+      if (!matched) {
+        notify?.(t('tasks.noMatch'), 'error')
+        return
+      }
+      for (const { opts, files: fs } of groups.values()) void add(fs, opts)
+    }
+    input.click()
   }
 
   // La barre de progression n'est écrite sur le disque que de temps en
@@ -396,7 +504,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         continue
       }
       seen.add(k)
-      const prev = known.get(k)
+      const reusedId = opts.reuse?.get(`${file.name}|${file.size}`)
+      // Resélectionné depuis la galerie, le même fichier peut revenir avec une
+      // autre date : la ligne désignée reprend quand même, au lieu d'être
+      // ignorée en silence et de rester rouge.
+      const prev = known.get(k) ?? (reusedId ? itemsRef.current.find((i) => i.id === reusedId) : undefined)
       if (prev && !isFinished(prev.status)) {
         if (prev.status === 'error' || !prev.file) {
           prev.file = file
@@ -416,7 +528,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       // Zéro octet: le téléphone a donné un nom sans contenu. Inutile de
       // l'envoyer, on le dit tout de suite au lieu de créer un fichier vide.
       const empty = file.size === 0
-      const reusedId = opts.reuse?.get(`${file.name}|${file.size}`)
       if (reusedId && itemsRef.current.some((i) => i.id === reusedId)) continue
       created.push({
         id: reusedId ?? uuid(),
@@ -523,6 +634,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   const retry = (id: string) => {
     const it = itemsRef.current.find((i) => i.id === id)
+    if (it && it.status === 'error' && !it.file && !it.nativeUri) {
+      reselect(it)
+      return
+    }
     // Demande explicite: on repart de zéro, sans traîner le compteur de
     // tentatives automatiques.
     retries.current.delete(id)
