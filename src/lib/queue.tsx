@@ -499,11 +499,15 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const seen = new Set<string>() // doublons à l'intérieur d'une même sélection
     for (const file of Array.from(files)) {
       const k = keyOf(file.name, file.size, file.lastModified)
-      if (seen.has(k)) {
+      // Dans une même sélection : nom + taille suffisent. Un fichier partagé
+      // n'a pas de date, chaque copie recevait « maintenant » et passait le
+      // filtre (la même vidéo apparaissait deux fois, puis « Déjà sauvegardé »).
+      const inBatch = `${file.name}|${file.size}`
+      if (seen.has(inBatch)) {
         skipped++
         continue
       }
-      seen.add(k)
+      seen.add(inBatch)
       const reusedId = opts.reuse?.get(`${file.name}|${file.size}`)
       // Resélectionné depuis la galerie, le même fichier peut revenir avec une
       // autre date : la ligne désignée reprend quand même, au lieu d'être
