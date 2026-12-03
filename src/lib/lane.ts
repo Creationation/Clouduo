@@ -4,10 +4,9 @@
  * Envois et enregistrements partagent la MEME ligne d'attente, dans l'ordre
  * où ils ont été demandés, avec au plus LANE_SLOTS travaux à la fois.
  * Avant : un seul à la fois. Mais chaque fichier perd du temps hors réseau
- * (empreinte, miniature, signature, enregistrement en base) : à trois, ces
- * temps morts se recouvrent et les photos partent nettement plus vite. Le
- * débit des grosses vidéos est partagé par un plafond global de parts en vol
- * (voir uploader.ts), donc trois vidéos ne saturent pas le téléphone.
+ * (empreinte, miniature, doublons) : le troisième se prépare pendant que
+ * DEUX seulement envoient leurs octets (SEND_SLOTS dans uploader.ts, choix
+ * de Diego). Un plafond global de parts en vol évite de saturer le téléphone.
  *
  * Le fait de passer d'un écran à l'autre ne change rien: la file vit au
  * niveau de l'application, pas de l'écran affiché.

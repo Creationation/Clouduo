@@ -30,8 +30,8 @@ import { createTask, markTaskItem } from './tasks'
 import { useNavigate } from 'react-router-dom'
 import type { Scope } from './types'
 
-// Trois fichiers à la fois (demande de Diego, 03/12/2026) : les temps morts
-// de chaque fichier (empreinte, miniature, signature, base) se recouvrent.
+// Trois fichiers actifs (demande de Diego, 03/12/2026) : deux envoient leurs
+// octets, le troisième se prépare (SEND_SLOTS dans uploader.ts).
 // Le nombre de parts en vol reste plafonné pour tous les fichiers ensemble
 // (uploader.ts), donc pas plus de connexions ouvertes qu'avant pour une vidéo.
 const CONCURRENCY = LANE_SLOTS

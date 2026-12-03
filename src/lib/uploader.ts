@@ -30,6 +30,39 @@ function pickPartSize(size: number): number {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Deux fichiers envoient leurs octets en même temps (choix de Diego, 03/12) ;
+// le troisième de la file prépare pendant ce temps (empreinte, miniature,
+// vérification des doublons) et attend ici, prêt à partir dès qu'une place
+// se libère.
+const SEND_SLOTS = 2
+let sending = 0
+const sendWaiters: (() => void)[] = []
+async function acquireSend(signal: AbortSignal): Promise<void> {
+  if (sending < SEND_SLOTS) {
+    sending++
+    return
+  }
+  await new Promise<void>((resolve, reject) => {
+    const go = () => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }
+    const stop = () => {
+      const i = sendWaiters.indexOf(go)
+      if (i >= 0) sendWaiters.splice(i, 1)
+      reject(new DOMException('aborted', 'AbortError'))
+    }
+    if (signal.aborted) return stop()
+    signal.addEventListener('abort', stop, { once: true })
+    sendWaiters.push(go)
+  })
+}
+function releaseSend() {
+  const w = sendWaiters.shift()
+  if (w) w()
+  else sending--
+}
+
 // Plafond de parts en vol pour TOUS les fichiers ensemble : avec trois envois
 // simultanés, trois vidéos à 4 parts ouvriraient 12 connexions de 16 Mo (trop
 // de mémoire et de coupures sur un téléphone). 6 suffit à remplir la ligne.
@@ -211,12 +244,19 @@ export async function processItem(
 
   const useMultipart = item.size > MULTIPART_THRESHOLD
 
+  // Préparé : on attend une des deux places d'envoi (« En attente » à l'écran).
+  if (sending >= SEND_SLOTS) await update({ status: 'pending' })
+  await acquireSend(signal)
   const tUp = performance.now()
-  logger.info('upload', useMultipart ? 'envoi en plusieurs parts' : 'envoi', tag)
-  if (!useMultipart) {
-    await uploadSimple(item, file, update, signal)
-  } else {
-    await uploadMultipart(item, file, update, signal)
+  try {
+    logger.info('upload', useMultipart ? 'envoi en plusieurs parts' : 'envoi', tag)
+    if (!useMultipart) {
+      await uploadSimple(item, file, update, signal)
+    } else {
+      await uploadMultipart(item, file, update, signal)
+    }
+  } finally {
+    releaseSend()
   }
   const upMs = Math.round(performance.now() - tUp)
   logger.info('upload', 'octets envoyés', {

@@ -67,7 +67,7 @@ function ItemDetail({ item }: { item: QueueItem }) {
   }
   if (item.status === 'processing') return <>{size} · ⚙️ {t('transfer.preparing')}</>
   if (item.status === 'pending')
-    return <>{size} · {navigator.onLine ? `⏳ ${t('transfer.queued')}` : `📶 ${t('transfer.waitNet')}`}</>
+    return <>{size} · {!navigator.onLine ? `📶 ${t('transfer.waitNet')}` : item.hash && !item.uploadId && !item.r2_key ? `✅ ${t('transfer.ready')}` : `⏳ ${t('transfer.queued')}`}</>
   if (item.status === 'paused') return <>{size} · ⏸ {Math.floor(item.progress * 100)}%</>
   if (item.atRecipient)
     return (
