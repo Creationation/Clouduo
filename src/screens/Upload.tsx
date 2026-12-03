@@ -76,9 +76,18 @@ export default function Upload() {
   // Les fichiers partagés attendent dans le cache natif. On les annonce ici
   // et on ne les rapatrie qu'après accord: rien ne part sans confirmation,
   // et surtout pas vers le Commun par accident.
+  // Le même partage arrive par les DEUX chemins (liste d'attente au démarrage
+  // + événement conservé et rejoué à l'abonnement) : on fusionne par id,
+  // sinon un seul fichier partagé s'affichait « 0/2 ».
   useEffect(() => {
-    pendingShared().then((f) => f.length && setShared(f))
-    return onShared((f) => setShared((prev) => [...prev, ...f]))
+    const merge = (f: SharedFileMeta[]) =>
+      setShared((prev) => {
+        const seen = new Set(prev.map((m) => m.id))
+        const fresh = f.filter((m) => !seen.has(m.id) && seen.add(m.id))
+        return fresh.length ? [...prev, ...fresh] : prev
+      })
+    pendingShared().then((f) => f.length && merge(f))
+    return onShared(merge)
   }, [])
 
   const acceptShared = async () => {
@@ -128,10 +137,16 @@ export default function Upload() {
         fileInput.current?.click()
         return
       }
-      if (!res.files.length) return
-      setIngest({ done: 0, total: res.files.length })
+      // Certains sélecteurs rendent deux fois la même photo : une seule suffit.
+      const seen = new Set<string>()
+      const picked = res.files.filter((m) => {
+        const k = `${m.name}|${m.size}|${m.modified}`
+        return !seen.has(k) && !!seen.add(k)
+      })
+      if (!picked.length) return
+      setIngest({ done: 0, total: picked.length })
       const files: File[] = []
-      for (const m of res.files) {
+      for (const m of picked) {
         const f = await fetchSharedFile(m)
         if (f) files.push(f)
         setIngest((p) => (p ? { ...p, done: p.done + 1 } : p))
