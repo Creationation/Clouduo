@@ -20,7 +20,7 @@ import {
 import { useI18n } from './i18n'
 import { detectKind, resolveMime } from './media'
 import { useToast } from './toast'
-import { runExclusive } from './lane'
+import { runExclusive, LANE_SLOTS } from './lane'
 import { processItem } from './uploader'
 import { invokeFunction, supabase } from './supabase'
 import { errorText, uploadErrorKey } from './uploadErrors'
@@ -30,12 +30,11 @@ import { createTask, markTaskItem } from './tasks'
 import { useNavigate } from 'react-router-dom'
 import type { Scope } from './types'
 
-// Un fichier à la fois. Trois envois simultanés ne vont pas plus vite (la
-// bande passante du téléphone est la même), mais multiplient les délais
-// d'attente, les URL signées qui expirent pendant qu'on patiente, et les
-// échecs sans cause apparente. Un gros fichier ouvre de toute façon plusieurs
-// parts en parallèle à l'intérieur de son propre envoi (voir uploader.ts).
-const CONCURRENCY = 1
+// Trois fichiers à la fois (demande de Diego, 03/12/2026) : les temps morts
+// de chaque fichier (empreinte, miniature, signature, base) se recouvrent.
+// Le nombre de parts en vol reste plafonné pour tous les fichiers ensemble
+// (uploader.ts), donc pas plus de connexions ouvertes qu'avant pour une vidéo.
+const CONCURRENCY = LANE_SLOTS
 
 // Une coupure réseau ne doit pas transformer un envoi en échec définitif.
 // L'app est souvent en fond, sur un téléphone qui change de wifi ou perd la

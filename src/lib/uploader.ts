@@ -30,6 +30,25 @@ function pickPartSize(size: number): number {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Plafond de parts en vol pour TOUS les fichiers ensemble : avec trois envois
+// simultanés, trois vidéos à 4 parts ouvriraient 12 connexions de 16 Mo (trop
+// de mémoire et de coupures sur un téléphone). 6 suffit à remplir la ligne.
+const GLOBAL_PARTS = 6
+let partsInFlight = 0
+const partWaiters: (() => void)[] = []
+async function acquirePart(): Promise<void> {
+  if (partsInFlight < GLOBAL_PARTS) {
+    partsInFlight++
+    return
+  }
+  await new Promise<void>((r) => partWaiters.push(r))
+}
+function releasePart() {
+  const w = partWaiters.shift()
+  if (w) w()
+  else partsInFlight--
+}
+
 type Update = (patch: Partial<QueueItem>) => Promise<void>
 
 // PUT avec progression et abort (fetch ne donne pas la progression d'upload).
@@ -479,16 +498,23 @@ async function uploadMultipart(
       for (let attempt = 1; ; attempt++) {
         inflight.set(n, 0)
         try {
-          const etag = await putWithProgress(
-            urls.get(n)!,
-            blob,
-            'application/octet-stream',
-            (loaded) => {
-              inflight.set(n, loaded)
-              emit()
-            },
-            signal,
-          )
+          await acquirePart()
+          let etag: string
+          try {
+            if (signal.aborted) throw new DOMException('aborted', 'AbortError')
+            etag = await putWithProgress(
+              urls.get(n)!,
+              blob,
+              'application/octet-stream',
+              (loaded) => {
+                inflight.set(n, loaded)
+                emit()
+              },
+              signal,
+            )
+          } finally {
+            releasePart()
+          }
           inflight.delete(n)
           completedBytes += sizeOf(n)
           done.set(n, { PartNumber: n, ETag: etag })
