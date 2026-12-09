@@ -16,3 +16,7 @@ verify_jwt = false
 # auth-username est le point d'entrée AVANT connexion: pas de JWT possible.
 [functions.auth-username]
 verify_jwt = false
+
+# bubutravel-bridge recoit le jeton de session de BuBuTravel (autre projet) : la fonction le verifie elle-meme aupres de BuBuTravel.
+[functions.bubutravel-bridge]
+verify_jwt = false
